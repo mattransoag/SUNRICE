@@ -245,6 +245,385 @@ function report(s) {
       }),
   );
 }
+const policyTypes = [
+  "Bán hàng phổ thông",
+  "Hàng chiến lược",
+  "Chính sách khuyến mãi",
+];
+let policyTab = 0,
+  publications = [],
+  policyLoadError = "",
+  policyDraft = null,
+  readSerial = 0;
+function policyDB(method, arg) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("SUNRICE.policy", 1);
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore("docs", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      let conn = request.result,
+        tx = conn.transaction(
+          "docs",
+          method === "getAll" ? "readonly" : "readwrite",
+        );
+      let store = tx.objectStore("docs"),
+        job = method === "getAll" ? store.getAll() : store[method](arg);
+      tx.oncomplete = () => {
+        conn.close();
+        resolve(job.result);
+      };
+      tx.onabort = () => {
+        conn.close();
+        reject(tx.error);
+      };
+    };
+  });
+}
+async function readPolicies() {
+  try {
+    publications = (await policyDB("getAll")).reverse();
+    policyLoadError = "";
+  } catch {
+    policyLoadError =
+      "Không đọc được tài liệu. Hãy kiểm tra quyền lưu trữ của trình duyệt.";
+  }
+  if (page === 9 && $("policyHub")) $("policyHub").outerHTML = policyHub();
+}
+function selectPolicy(k) {
+  policyTab = k;
+  $("policyHub").outerHTML = policyHub();
+}
+function policyHub() {
+  let data = publications.filter((d) => d.type === policyTab);
+  let nav = policyTypes
+    .map((t, k) =>
+      btn(
+        t + " · " + publications.filter((d) => d.type === k).length,
+        "selectPolicy(" + k + ")",
+        k === policyTab ? "on" : "",
+      ),
+    )
+    .join("");
+  let body = data
+    .map(
+      (d, i) =>
+        `<details class=chip ${i ? "" : "open"}><summary style="cursor:pointer;overflow-wrap:anywhere"><strong>${esc(d.title)}</strong> ${pill(d.ext === "docx" ? "Word" : "Excel", d.ext === "docx" ? "blue" : "")}<p>${esc(d.term)} • ${new Date(d.time).toLocaleString("vi-VN")} • GĐ kinh doanh</p></summary>${policyContent(d)}<div class=item>${btn("Tải tệp gốc", "getOriginal(" + d.id + ")")}${R === 1 ? btn("Gỡ chính sách", "removeDoc(" + d.id + ")") : ""}</div></details>`,
+    )
+    .join("");
+  return (
+    "<div id=policyHub>" +
+    box(
+      "Chính sách kinh doanh",
+      '<div class=item style="margin:16px 0">' +
+        nav +
+        "</div><p>Chỉ Giám đốc kinh doanh được đăng. Dữ liệu demo chỉ có trên trình duyệt này.</p>" +
+        (policyLoadError
+          ? "<p class=alert>" + policyLoadError + "</p>"
+          : body ||
+            "<div class=chip>Chưa có tài liệu trong nhóm " +
+              policyTypes[policyTab] +
+              ".</div>"),
+      R === 1 ? btn("＋ Tải Word / Excel", "uploadPolicy()", "primary") : "",
+    ) +
+    "</div>"
+  );
+}
+function getOriginal(id) {
+  const d = publications.find((x) => x.id === id);
+  if (!d) return;
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(d.file);
+  a.download = d.file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+async function removeDoc(id) {
+  if (R !== 1 || !confirm("Gỡ tài liệu này khỏi bản demo trên thiết bị?"))
+    return;
+  try {
+    await policyDB("delete", id);
+    await readPolicies();
+  } catch {
+    no("Không thể gỡ tệp.");
+  }
+}
+function policyContent(d) {
+  return (
+    '<div style="overflow-wrap:anywhere;line-height:1.65;margin:16px 0">' +
+    d.parts
+      .map((p) => {
+        if (p.rows)
+          return (
+            (p.title ? "<h3>" + esc(p.title) + "</h3>" : "") +
+            '<div class=scroll><table style="margin:6px 0 16px">' +
+            p.rows
+              .map(
+                (row, i) =>
+                  "<tr>" +
+                  row
+                    .map(
+                      (v) =>
+                        '<td style="min-width:110px;white-space:pre-wrap;vertical-align:top;' +
+                        (i ? "" : "background:#e9f5ee;font-weight:600") +
+                        '">' +
+                        esc(v) +
+                        "</td>",
+                    )
+                    .join("") +
+                  "</tr>",
+              )
+              .join("") +
+            "</table></div>"
+          );
+        return (
+          '<div style="white-space:pre-wrap;margin:6px 0;' +
+          (p.bold ? "font-weight:700;color:#076344;" : "") +
+          '">' +
+          esc(p.text) +
+          "</div>"
+        );
+      })
+      .join("") +
+    "<small>Hiển thị văn bản và bảng. Xem tệp gốc để đối chiếu hình ảnh, bố cục và giá trị công thức.</small></div>"
+  );
+}
+function uploadPolicy() {
+  if (R !== 1) return;
+  policyDraft = null;
+  readSerial++;
+  let f = modal(
+    "Đăng chính sách",
+    field("Nhóm chính sách", "type", policyTypes) +
+      field("Kỳ áp dụng", "term", ["Tháng", "Vụ", "Năm", "Theo thông báo"]) +
+      '<label>Chọn Word hoặc Excel • tối đa 5 MB<input type=file name=upload accept=".docx,.xlsx" required></label>' +
+      field("Tiêu đề", "title") +
+      "<div id=docPreview><p>Chọn tệp để xem trước. Dùng .docx hoặc .xlsx, không dùng tài liệu mật.</p></div>",
+    async (d) => {
+      if (R !== 1 || !policyDraft || !d.title.trim() || !f.isConnected)
+        return false;
+      const doc = {
+        ...policyDraft,
+        title: d.title.trim(),
+        term: f.elements.term.selectedOptions[0].textContent,
+        type: +d.type,
+        time: Date.now(),
+      };
+      submit.disabled = true;
+      try {
+        await policyDB("add", doc);
+      } catch {
+        submit.disabled = false;
+        return no("Chưa lưu được tài liệu. Kiểm tra dung lượng trình duyệt.");
+      }
+      policyDraft = null;
+      policyTab = doc.type;
+      await readPolicies();
+      if (page === 9) go(9);
+      note.textContent = "Đã đăng • " + policyTypes[doc.type];
+      clearTimeout(timer);
+      timer = setTimeout(() => (note.textContent = ""), 3000);
+      return "skip";
+    },
+    "Đăng chính sách",
+  );
+  pop.style.width = "min(94vw,860px)";
+  f.elements.type.value = policyTab;
+  const submit = f.querySelector(".primary");
+  submit.disabled = true;
+  f.elements.upload.onchange = async () => {
+    const serial = ++readSerial,
+      file = f.elements.upload.files[0],
+      preview = $("docPreview");
+    policyDraft = null;
+    submit.disabled = true;
+    preview.textContent = "Đang đọc tệp…";
+    if (!file) {
+      preview.textContent = "Chưa chọn tệp";
+      return;
+    }
+    let ext = file.name.split(".").pop().toLowerCase();
+    f.elements.title.value = file.name.replace(/\.[^.]+$/, "").slice(0, 140);
+    try {
+      if (!["xlsx", "docx"].includes(ext) || file.size > 5242880)
+        throw Error(
+          "Chọn .docx hoặc .xlsx tối đa 5 MB. Với tệp .doc, .xls, hãy lưu lại ở định dạng mới.",
+        );
+      let parts = parseOffice(new Uint8Array(await file.arrayBuffer()), ext);
+      if (!f.isConnected || serial !== readSerial) return;
+      if (!parts.length)
+        throw Error("Không tìm thấy văn bản hoặc bảng đọc được.");
+      policyDraft = { file, ext, parts };
+      preview.innerHTML = "<h2>Xem trước</h2>" + policyContent(policyDraft);
+      submit.disabled = false;
+    } catch (e) {
+      if (serial === readSerial)
+        preview.textContent =
+          e.message.startsWith("Chọn") ||
+          e.message.startsWith("Không tìm") ||
+          e.message.startsWith("Bảng")
+            ? e.message
+            : "Không đọc được tệp. Kiểm tra định dạng, dung lượng hoặc mật khẩu bảo vệ.";
+    }
+  };
+}
+
+function parseOffice(data, ext) {
+  let size = 0;
+  const files = officeLib.unzipSync(data, {
+    filter: (f) => {
+      if (
+        !(ext === "docx"
+          ? f.name === "word/document.xml"
+          : /^xl\/(workbook\.xml|_rels\/workbook\.xml.rels|sharedStrings\.xml|styles\.xml|worksheets\/sheet\d+\.xml)$/.test(
+              f.name,
+            ))
+      )
+        return false;
+      size += f.originalSize;
+      if (size > 15000000)
+        throw Error("Bảng quá lớn. Hãy chia thành các tệp nhỏ.");
+      return true;
+    },
+  });
+  function xml(key) {
+    if (!files[key]) return null;
+    const src = new TextDecoder().decode(files[key]);
+    if (/<!DOCTYPE/i.test(src)) throw Error();
+    const doc = new DOMParser().parseFromString(src, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) throw Error();
+    return doc.documentElement;
+  }
+  const allTags = (x, n) => Array.from(x?.getElementsByTagNameNS("*", n) || []),
+    one = (x, n) => allTags(x, n)[0],
+    runs = (x) =>
+      allTags(x, "t")
+        .map((t) => t.textContent)
+        .join("");
+  let parts = [];
+  if (ext === "docx") {
+    const body = one(xml("word/document.xml"), "body");
+    const para = (x) =>
+      Array.from(x.getElementsByTagNameNS("*", "*"))
+        .map(
+          (t) =>
+            ({ t: t.textContent, tab: "\t", br: "\n", cr: "\n" })[
+              t.localName
+            ] || "",
+        )
+        .join("");
+    function walk(parent) {
+      for (const x of parent.children) {
+        if (x.localName === "p") {
+          let text = para(x);
+          if (text.trim())
+            parts.push({
+              text,
+              bold:
+                !!one(x, "b") ||
+                /heading|title/i.test(
+                  one(x, "pStyle")?.getAttribute("w:val") || "",
+                ),
+            });
+        } else if (x.localName === "tbl") {
+          let rows = allTags(x, "tr").map((tr) =>
+            Array.from(tr.children)
+              .filter((t) => t.localName === "tc")
+              .map((c) => allTags(c, "p").map(para).join("\n")),
+          );
+          if (rows.length) parts.push({ rows });
+        } else if (["sdt", "sdtContent", "customXml"].includes(x.localName))
+          walk(x);
+      }
+    }
+    walk(body);
+  } else {
+    let wb = xml("xl/workbook.xml"),
+      links = allTags(xml("xl/_rels/workbook.xml.rels"), "Relationship"),
+      styles = xml("xl/styles.xml"),
+      ss = allTags(xml("xl/sharedStrings.xml"), "si").map(runs),
+      formats = Object.fromEntries(
+        allTags(styles, "numFmt").map((t) => [
+          t.getAttribute("numFmtId"),
+          t.getAttribute("formatCode"),
+        ]),
+      ),
+      xf = allTags(one(styles, "cellXfs"), "xf").map(
+        (x) => +x.getAttribute("numFmtId"),
+      ),
+      date1904 = ["1", "true"].includes(
+        one(wb, "workbookPr")?.getAttribute("date1904"),
+      );
+    let count = 0;
+    for (let sheet of allTags(wb, "sheet")) {
+      if (["hidden", "veryHidden"].includes(sheet.getAttribute("state")))
+        continue;
+      let rid = Array.from(sheet.attributes).find(
+          (a) => a.localName === "id",
+        )?.value,
+        path = links
+          .find((t) => t.getAttribute("Id") === rid)
+          ?.getAttribute("Target");
+      if (!path) throw Error();
+      let sheetDoc = xml(path.startsWith("/") ? path.slice(1) : "xl/" + path);
+      if (!sheetDoc) {
+        if (path.includes("chartsheets")) continue;
+        throw Error();
+      }
+      let rows = [],
+        width = 0;
+      for (let tr of allTags(sheetDoc, "row")) {
+        if (tr.getAttribute("hidden") === "1") continue;
+        let row = [];
+        for (let cell of allTags(tr, "c")) {
+          let ref = cell.getAttribute("r") || "",
+            col =
+              Array.from(ref.match(/^[A-Z]+/)?.[0] || "").reduce(
+                (a, c) => 26 * a + c.charCodeAt(0) - 64,
+                0,
+              ) - 1;
+          let val = one(cell, "v")?.textContent || "",
+            type = cell.getAttribute("t"),
+            id = xf[+cell.getAttribute("s")] || 0;
+          if (type === "s") val = ss[+val] ?? "";
+          else if (type === "inlineStr") val = runs(cell);
+          else if (type === "b") val = val === "1" ? "Có" : "Không";
+          else if (!val && one(cell, "f")) val = "[Công thức chưa lưu kết quả]";
+          else if (val && (!type || type === "n") && Number.isFinite(+val)) {
+            if (id === 14)
+              val = officeLib.format("dd/mm/yyyy", +val, { date1904 });
+            else if (id)
+              try {
+                val = officeLib.format(formats[id] || id, +val, { date1904 });
+              } catch {}
+          }
+          if (!val) continue;
+          if (col < 0 || col >= 100)
+            throw Error("Bảng vượt quá 100 cột. Hãy chia nhỏ trước khi đăng.");
+          row[col] = val;
+        }
+        if (row.length) {
+          rows.push(row);
+          width = Math.max(width, row.length);
+        }
+      }
+      count += width * rows.length;
+      if (count > 25000)
+        throw Error("Bảng vượt 25.000 ô. Hãy chia nhỏ trước khi đăng.");
+      if (rows.length)
+        parts.push({
+          title: sheet.getAttribute("name"),
+          rows: rows.map((row) =>
+            Array.from({ length: width }, (_, k) => row[k] ?? ""),
+          ),
+        });
+    }
+  }
+  return parts;
+}
 function policy() {
   if (R !== 1) return;
   modal(
@@ -353,7 +732,7 @@ const roles = [
     [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12],
     [13, 1, 3, 4, 8, 9, 10],
     [0, 1, 2, 4, 9],
-    [0, 1, 3, 8],
+    [0, 1, 3, 8, 9],
   ],
   seasons = ["Đông Xuân", "Hè Thu", "Thu Đông"],
   staff = [
@@ -622,7 +1001,7 @@ function go(i) {
       portal,
       productPage,
     ][i]() +
-    "<footer>SUNRISE V2.4 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V2.5 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -2177,7 +2556,7 @@ function policies() {
     ).size,
     c = logs("rival").length;
   return (
-    box(
+    policyHub()+box(
       "Mức giảm khi tất toán",
       "<p>Mức minh họa áp dụng cho đơn mới. Đơn V1 giữ nguyên điều kiện 30 ngày.</p>" +
         table("Trong ngày|≤ 15 ngày|≤ 30 ngày|≤ 60 ngày|≤ 90 ngày", [
@@ -2185,21 +2564,7 @@ function policies() {
         ]),
       R === 1 ? btn("Điều chỉnh", "rates()") : "",
     ) +
-    box(
-      "Thông báo chính sách",
-      "<p>Chỉ tài khoản GĐ kinh doanh đăng được trong giao diện demo.</p>" +
-        table(
-          "Kỳ|Nội dung|Tệp",
-          db.policy.map((x) => [
-            x.k,
-            esc(x.n),
-            x.f
-              ? '<a download="chinh-sach.pdf" href="' + x.f + '">Tải PDF</a>'
-              : "—",
-          ]),
-        ),
-      R === 1 ? btn("＋ Đăng chính sách", "policy()", "primary") : "",
-    ) +
+    (db.policy.length||R===1?box("Tài liệu và thông báo cũ",table("Kỳ|Nội dung|Tệp",db.policy.map(x=>[x.k,esc(x.n),x.f?'<a download="chinh-sach.pdf" href="'+x.f+'">Tải PDF</a>':'—'])),R===1?btn("Thêm thông báo / PDF","policy()"):""):"")+
     (R === 4
       ? ""
       : box(
@@ -2639,7 +3004,7 @@ function resolveTicket(i) {
 function start() {
   let hash = location.hash.slice(1),
     j = +hash.split("-")[1];
-  if(hash==="catalog"||hash.startsWith("catalog-")){go(14);if(originalProducts[j])showPack(j)}else if (hash === "survey") {
+  if(hash==="policies"){go(9)}else if(hash==="catalog"||hash.startsWith("catalog-")){go(14);if(originalProducts[j])showPack(j)}else if (hash === "survey") {
     if (rights[R].includes(5)) {
       go(5);
       recordSurvey(true);
@@ -2661,7 +3026,7 @@ function start() {
   }
 }
 
-document.querySelector(".logo small").textContent="Phân phối • V2.4";
+document.querySelector(".logo small").textContent="Phân phối • V2.5";
 const books=['Thuốc trừ bệnh – ĐHST','Thuốc trừ sâu – rầy','Thuốc trừ cỏ – ốc','Quy trình chăm sóc cây lúa'],sizes=[[1812,1146],[1826,454],[1838,806],[2048,795]]
 const originalProducts=[
 [0,'VIL100 SUNRISE','1 L',62,133,126,294],
@@ -2768,7 +3133,7 @@ function hiddenSku(k){return db.items.some(t=>t.sku===k&&t.hidden)}
 
 let baseline = snapshot(),
   changeSource = "Đơn hàng";
-start();
+start();readPolicies();
 window.onhashchange = start;
 if ("serviceWorker" in navigator && location.protocol === "https:")
   navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -2825,3 +3190,207 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function Ht(r,e){if(r){if(typeof r=="string")return Ue(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Ue(r,e)}}function Ue(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Re(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function _e(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Re(Object(t),!0).forEach(function(n){$t(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Re(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function $t(r,e,t){return e=qt(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function qt(r){var e=Yt(r,"string");return or(e)==="symbol"?e:String(e)}function Yt(r,e){if(or(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(or(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Zr(r,e){var t=arguments.length>2&&arguments[2]!==void 0?arguments[2]:{};t.sheet||(t=_e({sheet:1},t));var n=function(p){if(!r[p])throw new Error('"'.concat(p,'" file not found inside the *.xlsx file zip archive'));return r[p]},o=Cr(n("xl/_rels/workbook.xml.rels"),e),i=o.sharedStrings?Mr(n(o.sharedStrings),e):[],f=o.styles?Fr(n(o.styles),e):{},a=Tr(n("xl/workbook.xml"),e);if(t.getSheets)return a.sheets.map(function(c){var p=c.name;return{name:p}});var u=Jt(t.sheet,a.sheets);if(!u||!o.sheets[u])throw Qt(t.sheet,a.sheets);var l=_r(n(o.sheets[u]),e,i,f,a,t);t=_e({rowMap:[]},t);var s=Xr(l,t);return t.properties?{data:s,properties:a}:s}function Jt(r,e){if(typeof r=="number"){var t=e[r-1];return t&&t.relationId}for(var n=Wt(e),o;!(o=n()).done;){var i=o.value;if(i.name===r)return i.relationId}}function Qt(r,e){var t=e&&e.map(function(n,o){return'"'.concat(n.name,'" (#').concat(o+1,")")}).join(", ");return new Error("Sheet ".concat(typeof r=="number"?"#"+r:'"'+r+'"'," not found in the *.xlsx file.").concat(e?" Available sheets: "+t+".":""))}function X(r){"@babel/helpers - typeof";return X=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},X(r)}function Be(r,e){for(var t=0;t<e.length;t++){var n=e[t];n.enumerable=n.enumerable||!1,n.configurable=!0,"value"in n&&(n.writable=!0),Object.defineProperty(r,en(n.key),n)}}function rn(r,e,t){return e&&Be(r.prototype,e),t&&Be(r,t),Object.defineProperty(r,"prototype",{writable:!1}),r}function en(r){var e=tn(r,"string");return X(e)==="symbol"?e:String(e)}function tn(r,e){if(X(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(X(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function nn(r,e){if(!(r instanceof e))throw new TypeError("Cannot call a class as a function")}function on(r,e){if(typeof e!="function"&&e!==null)throw new TypeError("Super expression must either be null or a function");r.prototype=Object.create(e&&e.prototype,{constructor:{value:r,writable:!0,configurable:!0}}),Object.defineProperty(r,"prototype",{writable:!1}),e&&ir(r,e)}function an(r){var e=Le();return function(){var n=ar(r),o;if(e){var i=ar(this).constructor;o=Reflect.construct(n,arguments,i)}else o=n.apply(this,arguments);return un(this,o)}}function un(r,e){if(e&&(X(e)==="object"||typeof e=="function"))return e;if(e!==void 0)throw new TypeError("Derived constructors may only return object or undefined");return fn(r)}function fn(r){if(r===void 0)throw new ReferenceError("this hasn't been initialised - super() hasn't been called");return r}function Gr(r){var e=typeof Map=="function"?new Map:void 0;return Gr=function(n){if(n===null||!ln(n))return n;if(typeof n!="function")throw new TypeError("Super expression must either be null or a function");if(typeof e<"u"){if(e.has(n))return e.get(n);e.set(n,o)}function o(){return pr(n,arguments,ar(this).constructor)}return o.prototype=Object.create(n.prototype,{constructor:{value:o,enumerable:!1,writable:!0,configurable:!0}}),ir(o,n)},Gr(r)}function pr(r,e,t){return Le()?pr=Reflect.construct.bind():pr=function(o,i,f){var a=[null];a.push.apply(a,i);var u=Function.bind.apply(o,a),l=new u;return f&&ir(l,f.prototype),l},pr.apply(null,arguments)}function Le(){if(typeof Reflect>"u"||!Reflect.construct||Reflect.construct.sham)return!1;if(typeof Proxy=="function")return!0;try{return Boolean.prototype.valueOf.call(Reflect.construct(Boolean,[],function(){})),!0}catch{return!1}}function ln(r){return Function.toString.call(r).indexOf("[native code]")!==-1}function ir(r,e){return ir=Object.setPrototypeOf?Object.setPrototypeOf.bind():function(n,o){return n.__proto__=o,n},ir(r,e)}function ar(r){return ar=Object.setPrototypeOf?Object.getPrototypeOf.bind():function(t){return t.__proto__||Object.getPrototypeOf(t)},ar(r)}var b=(function(r){on(t,r);var e=an(t);function t(n){var o;return nn(this,t),o=e.call(this,"invalid"),o.reason=n,o}return rn(t)})(Gr(Error));function Kr(r){if(typeof r=="string"){var e=r;if(r=Number(r),String(r)!==e)throw new b("not_a_number")}if(typeof r!="number")throw new b("not_a_number");if(isNaN(r))throw new b("invalid_number");if(!isFinite(r))throw new b("out_of_bounds");return r}function Wr(r){if(typeof r=="string")return r;if(typeof r=="number"){if(isNaN(r))throw new b("invalid_number");if(!isFinite(r))throw new b("out_of_bounds");return String(r)}throw new b("not_a_string")}function Hr(r){if(typeof r=="boolean")return r;throw new b("not_a_boolean")}function $r(r,e){var t=e.properties;if(r instanceof Date){if(isNaN(r.valueOf()))throw new b("out_of_bounds");return r}if(typeof r=="number"){if(isNaN(r))throw new b("invalid_number");if(!isFinite(r))throw new b("out_of_bounds");var n=nr(r,t);if(isNaN(n.valueOf()))throw new b("out_of_bounds");return n}throw new b("not_a_date")}function sn(r,e){return vn(r)||pn(r,e)||He(r,e)||cn()}function cn(){throw new TypeError(`Invalid attempt to destructure non-iterable instance.
 In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function pn(r,e){var t=r==null?null:typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t!=null){var n,o,i,f,a=[],u=!0,l=!1;try{if(i=(t=t.call(r)).next,e===0){if(Object(t)!==t)return;u=!1}else for(;!(u=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);u=!0);}catch(s){l=!0,o=s}finally{try{if(!u&&t.return!=null&&(f=t.return(),Object(f)!==f))return}finally{if(l)throw o}}return a}}function vn(r){if(Array.isArray(r))return r}function G(r){"@babel/helpers - typeof";return G=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},G(r)}function hn(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=He(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
 In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function He(r,e){if(r){if(typeof r=="string")return Xe(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Xe(r,e)}}function Xe(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Ze(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function Ge(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Ze(Object(t),!0).forEach(function(n){mn(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Ze(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function mn(r,e,t){return e=yn(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function yn(r){var e=gn(r,"string");return G(e)==="symbol"?e:String(e)}function gn(r,e){if(G(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(G(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}var Ke={schemaPropertyValueForMissingColumn:void 0,schemaPropertyValueForUndefinedCellValue:void 0,schemaPropertyValueForNullCellValue:null,schemaPropertyShouldSkipRequiredValidationForMissingColumn:function(){return!1},getEmptyObjectValue:function(){return null},getEmptyArrayValue:function(){return null},isColumnOriented:!1,arrayValueSeparator:","};function Yr(r,e,t){t?t=Ge(Ge({},Ke),t):t=Ke;var n=t,o=n.isColumnOriented,i=n.rowIndexMap;Sn(e),o&&(r=wn(r));for(var f=r[0],a=[],u=[],l=1;l<r.length;l++){var s=$e(e,r[l],l,void 0,f,u,t);a.push(s)}if(i)for(var c=hn(u),p;!(p=c()).done;){var y=p.value;y.row=i[y.row-1]+1}return{rows:a,errors:u}}function $e(r,e,t,n,o,i,f){for(var a={},u=!0,l=function(h){var w=h.column,H=h.value,B=h.error,P=h.reason,x={error:B,row:t+1,column:w,value:H};return P&&(x.reason=P),r[w].type&&(x.type=r[w].type),x},s=[],c=function(){var h=y[p],w=r[h],H=G(w.type)==="object"&&!Array.isArray(w.type),B="".concat(n||"",".").concat(w.prop),P,x=o.indexOf(h),V=x<0;V||(P=e[x]);var S,g,$;if(H)S=$e(w.type,e,t,B,o,i,f);else if(V)S=f.schemaPropertyValueForMissingColumn;else if(P===void 0)S=f.schemaPropertyValueForUndefinedCellValue;else if(P===null)S=f.schemaPropertyValueForNullCellValue;else if(Array.isArray(w.type)){var q=dn(P,f.arrayValueSeparator).map(function(J){if(!g){var M=We(J,w,f);return M.error&&(S=J,g=M.error,$=M.reason),M.value}});if(!g){var Y=q.every(qr);S=Y?f.getEmptyArrayValue(q,{path:B}):q}}else{var F=We(P,w,f);g=F.error,$=F.reason,S=g?P:F.value}!g&&qr(S)&&w.required&&s.push({column:h,value:S,isMissingColumn:V}),g?i.push(l({column:h,value:S,error:g,reason:$})):(u&&!qr(S)&&(u=!1),S!==void 0&&(a[w.prop]=S))},p=0,y=Object.keys(r);p<y.length;p++)c();if(u)return f.getEmptyObjectValue(a,{path:n});for(var O=0,E=s;O<E.length;O++){var m=E[O],d=m.column,D=m.value,K=m.isMissingColumn,sr=K&&f.schemaPropertyShouldSkipRequiredValidationForMissingColumn(d,{object:a});if(!sr){var _=r[d].required,U=typeof _=="boolean"?_:_(a);U&&i.push(l({column:d,value:D,error:"required"}))}}return a}function We(r,e,t){if(r===null)return{value:null};var n;if(e.parse?n=Z(r,e.parse):e.type?n=bn(r,Array.isArray(e.type)?e.type[0]:e.type,t):n={value:r},n.error)return n;if(n.value!==null){if(e.oneOf&&e.oneOf.indexOf(n.value)<0)return{error:"invalid",reason:"unknown"};if(e.validate)try{e.validate(n.value)}catch(o){return{error:o.message}}}return n}function Z(r,e){try{var t=e(r);return t===void 0?{value:null}:{value:t}}catch(o){var n={error:o.message};return o.reason&&(n.reason=o.reason),n}}function bn(r,e,t){switch(e){case String:return Z(r,Wr);case Number:return Z(r,Kr);case Date:return Z(r,function(n){return $r(n,{properties:t.properties})});case Boolean:return Z(r,Hr);default:if(typeof e=="function")return Z(r,e);throw new Error("Unsupported schema type: ".concat(e&&e.name||e))}}function qe(r,e,t){for(var n=0,o="",i;t+n<r.length;){var f=r[t+n];if(f===e)return[o,n];if(f==='"'){var a=qe(r,'"',t+n+1);o+=a[0],n+=1+a[1]+1}else o+=f,n++}return[o,n]}function dn(r,e){for(var t=[],n=0;n<r.length;){var o=qe(r,e,n),i=sn(o,2),f=i[0],a=i[1];n+=a+e.length,t.push(f.trim())}return t}var wn=function(e){return e[0].map(function(t,n){return e.map(function(o){return o[n]})})};function Sn(r){for(var e=0,t=Object.keys(r);e<t.length;e++){var n=t[e],o=r[n];if(!o.prop)throw new Error('"prop" not defined for schema entry "'.concat(n,'".'))}}function qr(r){return r==null}function ur(r){"@babel/helpers - typeof";return ur=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},ur(r)}function Ye(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function Je(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Ye(Object(t),!0).forEach(function(n){On(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Ye(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function On(r,e,t){return e=xn(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function xn(r){var e=An(r,"string");return ur(e)==="symbol"?e:String(e)}function An(r,e){if(ur(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(ur(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Jr(r,e){var t=arguments.length>2&&arguments[2]!==void 0?arguments[2]:{},n=t.includeNullValues,o=t.ignoreEmptyRows,i=t.isColumnOriented,f=t.rowMap,a={schemaPropertyValueForMissingColumn:void 0,schemaPropertyValueForUndefinedCellValue:void 0,schemaPropertyValueForNullCellValue:void 0,schemaPropertyShouldSkipRequiredValidationForMissingColumn:function(s,c){var p=c.path;return!1},getEmptyObjectValue:function(s,c){var p=c.path;return p?void 0:null},getEmptyArrayValue:function(){return null},arrayValueSeparator:","};n&&(a.schemaPropertyValueForMissingColumn=null,a.schemaPropertyValueForUndefinedCellValue=null,a.schemaPropertyValueForNullCellValue=null,a.getEmptyObjectValue=function(l,s){var c=s.path;return null});var u=Yr(r,e,Je(Je({},a),{},{rowIndexMap:f,isColumnOriented:i}));return o!==!1&&(u.rows=u.rows.filter(function(l){return l!==a.getEmptyObjectValue(l,{path:void 0})})),u}function fr(r){"@babel/helpers - typeof";return fr=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},fr(r)}var Pn=["schemaPropertyValueForEmptyCell"];function Qe(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function rt(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Qe(Object(t),!0).forEach(function(n){jn(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Qe(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function jn(r,e,t){return e=En(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function En(r){var e=Tn(r,"string");return fr(e)==="symbol"?e:String(e)}function Tn(r,e){if(fr(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(fr(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function In(r,e){if(r==null)return{};var t=Cn(r,e),n,o;if(Object.getOwnPropertySymbols){var i=Object.getOwnPropertySymbols(r);for(o=0;o<i.length;o++)n=i[o],!(e.indexOf(n)>=0)&&Object.prototype.propertyIsEnumerable.call(r,n)&&(t[n]=r[n])}return t}function Cn(r,e){if(r==null)return{};var t={},n=Object.keys(r),o,i;for(i=0;i<n.length;i++)o=n[i],!(e.indexOf(o)>=0)&&(t[o]=r[o]);return t}function Qr(r,e,t){var n=arguments.length>3&&arguments[3]!==void 0?arguments[3]:{},o=n.schemaPropertyValueForEmptyCell,i=In(n,Pn);return r(e,t,rt(rt({},i),{},{schemaPropertyValueForNullCellValue:o}))}function re(r){"@babel/helpers - typeof";return re=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},re(r)}function vr(r){for(var e={},t=0,n=Object.keys(r);t<n.length;t++){var o=n[t],i=r[o],f=void 0;re(i)==="object"&&(i=Object.keys(r[o])[0],f=vr(r[o][i])),e[o]={prop:i},f&&(e[o].type=f)}return e}function lr(r){"@babel/helpers - typeof";return lr=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},lr(r)}var Dn=["schema","map"];function et(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function hr(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?et(Object(t),!0).forEach(function(n){Fn(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):et(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function Fn(r,e,t){return e=Mn(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function Mn(r){var e=zn(r,"string");return lr(e)==="symbol"?e:String(e)}function zn(r,e){if(lr(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(lr(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Nn(r,e){if(r==null)return{};var t=Vn(r,e),n,o;if(Object.getOwnPropertySymbols){var i=Object.getOwnPropertySymbols(r);for(o=0;o<i.length;o++)n=i[o],!(e.indexOf(n)>=0)&&Object.prototype.propertyIsEnumerable.call(r,n)&&(t[n]=r[n])}return t}function Vn(r,e){if(r==null)return{};var t={},n=Object.keys(r),o,i;for(i=0;i<n.length;i++)o=n[i],!(e.indexOf(o)>=0)&&(t[o]=r[o]);return t}function ee(r,e,t){var n=t.schema,o=t.map,i=Nn(t,Dn);!n&&o&&(n=vr(o));var f=Zr(r,e,hr(hr({},i),{},{properties:n||i.properties}));return n?Qr(Jr,f.data,n,hr(hr({},i),{},{properties:f.properties})):f}function mr(r){var e=arguments.length>1&&arguments[1]!==void 0?arguments[1]:{};return jr(r).then(function(t){return ee(t,ae,e)})}window.readSRExcel=mr;})();
+
+/*                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "{}"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright (C) 2013-present   SheetJS LLC
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+var officeLib=(()=>{var tr=Object.create;var Ue=Object.defineProperty;var ar=Object.getOwnPropertyDescriptor;var ir=Object.getOwnPropertyNames;var sr=Object.getPrototypeOf,ur=Object.prototype.hasOwnProperty;var hr=(u,h)=>()=>{try{return h||u((h={exports:{}}).exports,h),h.exports}catch(l){throw h=0,l}},or=(u,h)=>{for(var l in h)Ue(u,l,{get:h[l],enumerable:!0})},Re=(u,h,l,p)=>{if(h&&typeof h=="object"||typeof h=="function")for(let w of ir(h))!ur.call(u,w)&&w!==l&&Ue(u,w,{get:()=>h[w],enumerable:!(p=ar(h,w))||p.enumerable});return u};var cr=(u,h,l)=>(l=u!=null?tr(sr(u)):{},Re(h||!u||!u.__esModule?Ue(l,"default",{value:u,enumerable:!0}):l,u)),lr=u=>Re(Ue({},"__esModule",{value:!0}),u);var rr=hr((Ur,Ne)=>{var er={},mr=function(h){h.version="0.11.2";function l(r){for(var e="",n=r.length-1;n>=0;)e+=r.charAt(n--);return e}function p(r,e){for(var n="";n.length<e;)n+=r;return n}function w(r,e){var n=""+r;return n.length>=e?n:p("0",e-n.length)+n}function D(r,e){var n=""+r;return n.length>=e?n:p(" ",e-n.length)+n}function U(r,e){var n=""+r;return n.length>=e?n:n+p(" ",e-n.length)}function H(r,e){var n=""+Math.round(r);return n.length>=e?n:p("0",e-n.length)+n}function A(r,e){var n=""+r;return n.length>=e?n:p("0",e-n.length)+n}var m=Math.pow(2,32);function C(r,e){if(r>m||r<-m)return H(r,e);var n=Math.round(r);return A(n,e)}function G(r,e){return e=e||0,r.length>=7+e&&(r.charCodeAt(e)|32)===103&&(r.charCodeAt(e+1)|32)===101&&(r.charCodeAt(e+2)|32)===110&&(r.charCodeAt(e+3)|32)===101&&(r.charCodeAt(e+4)|32)===114&&(r.charCodeAt(e+5)|32)===97&&(r.charCodeAt(e+6)|32)===108}var N=[["Sun","Sunday"],["Mon","Monday"],["Tue","Tuesday"],["Wed","Wednesday"],["Thu","Thursday"],["Fri","Friday"],["Sat","Saturday"]],j=[["J","Jan","January"],["F","Feb","February"],["M","Mar","March"],["A","Apr","April"],["M","May","May"],["J","Jun","June"],["J","Jul","July"],["A","Aug","August"],["S","Sep","September"],["O","Oct","October"],["N","Nov","November"],["D","Dec","December"]];function ee(r){r[0]="General",r[1]="0",r[2]="0.00",r[3]="#,##0",r[4]="#,##0.00",r[9]="0%",r[10]="0.00%",r[11]="0.00E+00",r[12]="# ?/?",r[13]="# ??/??",r[14]="m/d/yy",r[15]="d-mmm-yy",r[16]="d-mmm",r[17]="mmm-yy",r[18]="h:mm AM/PM",r[19]="h:mm:ss AM/PM",r[20]="h:mm",r[21]="h:mm:ss",r[22]="m/d/yy h:mm",r[37]="#,##0 ;(#,##0)",r[38]="#,##0 ;[Red](#,##0)",r[39]="#,##0.00;(#,##0.00)",r[40]="#,##0.00;[Red](#,##0.00)",r[45]="mm:ss",r[46]="[h]:mm:ss",r[47]="mmss.0",r[48]="##0.0E+0",r[49]="@",r[56]='"\u4E0A\u5348/\u4E0B\u5348 "hh"\u6642"mm"\u5206"ss"\u79D2 "'}var R={};ee(R);var S=[],x=0;for(x=5;x<=8;++x)S[x]=32+x;for(x=23;x<=26;++x)S[x]=0;for(x=27;x<=31;++x)S[x]=14;for(x=50;x<=58;++x)S[x]=14;for(x=59;x<=62;++x)S[x]=x-58;for(x=67;x<=68;++x)S[x]=x-58;for(x=72;x<=75;++x)S[x]=x-58;for(x=67;x<=68;++x)S[x]=x-57;for(x=76;x<=78;++x)S[x]=x-56;for(x=79;x<=81;++x)S[x]=x-34;var Z=[];Z[5]=Z[63]='"$"#,##0_);\\("$"#,##0\\)',Z[6]=Z[64]='"$"#,##0_);[Red]\\("$"#,##0\\)',Z[7]=Z[65]='"$"#,##0.00_);\\("$"#,##0.00\\)',Z[8]=Z[66]='"$"#,##0.00_);[Red]\\("$"#,##0.00\\)',Z[41]='_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)',Z[42]='_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',Z[43]='_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)',Z[44]='_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)';function ie(r,e,n){for(var d=r<0?-1:1,a=r*d,y=0,i=1,v=0,k=1,g=0,E=0,z=Math.floor(a);g<e&&(z=Math.floor(a),v=z*i+y,E=z*g+k,!(a-z<5e-8));)a=1/(a-z),y=i,i=v,k=g,g=E;if(E>e&&(g>e?(E=k,v=y):(E=g,v=i)),!n)return[0,d*v,E];var W=Math.floor(d*v/E);return[W,d*v-W*E,E]}function se(r,e,n){if(r>2958465||r<0)return null;var d=r|0,a=Math.floor(86400*(r-d)),y=0,i=[],v={D:d,T:a,u:86400*(r-d)-a,y:0,m:0,d:0,H:0,M:0,S:0,q:0};if(Math.abs(v.u)<1e-6&&(v.u=0),e&&e.date1904&&(d+=1462),v.u>.9999&&(v.u=0,++a==86400&&(v.T=a=0,++d,++v.D)),d===60)i=n?[1317,10,29]:[1900,2,29],y=3;else if(d===0)i=n?[1317,8,29]:[1900,1,0],y=6;else{d>60&&--d;var k=new Date(1900,0,1);k.setDate(k.getDate()+d-1),i=[k.getFullYear(),k.getMonth()+1,k.getDate()],y=k.getDay(),d<60&&(y=(y+6)%7),n&&(y=Ce(k,i))}return v.y=i[0],v.m=i[1],v.d=i[2],v.S=a%60,a=Math.floor(a/60),v.M=a%60,a=Math.floor(a/60),v.H=a,v.q=y,v}h.parse_date_code=se;var we=new Date(1899,11,31,0,0,0),he=we.getTime(),de=new Date(1900,2,1,0,0,0);function L(r,e){var n=r.getTime();return e?n-=1262304e5:r>=de&&(n+=864e5),(n-(he+(r.getTimezoneOffset()-we.getTimezoneOffset())*6e4))/864e5}function me(r){return r.toString(10)}h._general_int=me;var _e=(function(){var e=/(?:\.0*|(\.\d*[1-9])0+)$/;function n(g){return g.indexOf(".")==-1?g:g.replace(e,"$1")}var d=/(?:\.0*|(\.\d*[1-9])0+)[Ee]/,a=/(E[+-])(\d)$/;function y(g){return g.indexOf("E")==-1?g:g.replace(d,"$1E").replace(a,"$10$2")}function i(g){var E=g<0?12:11,z=n(g.toFixed(12));return z.length<=E||(z=g.toPrecision(10),z.length<=E)?z:g.toExponential(5)}function v(g){var E=n(g.toFixed(11));return E.length>(g<0?12:11)||E==="0"||E==="-0"?g.toPrecision(6):E}function k(g){var E=Math.floor(Math.log(Math.abs(g))*Math.LOG10E),z;return E>=-4&&E<=-1?z=g.toPrecision(10+E):Math.abs(E)<=9?z=i(g):E===10?z=g.toFixed(10).substr(0,12):z=v(g),n(y(z.toUpperCase()))}return k})();h._general_num=_e;function fe(r,e){switch(typeof r){case"string":return r;case"boolean":return r?"TRUE":"FALSE";case"number":return(r|0)===r?r.toString(10):_e(r);case"undefined":return"";case"object":if(r==null)return"";if(r instanceof Date)return Me(14,L(r,e&&e.date1904),e)}throw new Error("unsupported value in General format: "+r)}h._general=fe;function Ce(r,e){e[0]-=581;var n=r.getDay();return r<60&&(n=(n+6)%7),n}var oe="\u0E50\u0E51\u0E52\u0E53\u0E54\u0E55\u0E56\u0E57\u0E58\u0E59".split("");function ve(r,e,n,d){var a="",y=0,i=0,v=n.y,k,g=0;switch(r){case 98:v=n.y+543;case 121:switch(e.length){case 1:case 2:k=v%100,g=2;break;default:k=v%1e4,g=4;break}break;case 109:switch(e.length){case 1:case 2:k=n.m,g=e.length;break;case 3:return j[n.m-1][1];case 5:return j[n.m-1][0];default:return j[n.m-1][2]}break;case 100:switch(e.length){case 1:case 2:k=n.d,g=e.length;break;case 3:return N[n.q][0];default:return N[n.q][1]}break;case 104:switch(e.length){case 1:case 2:k=1+(n.H+11)%12,g=e.length;break;default:throw"bad hour format: "+e}break;case 72:switch(e.length){case 1:case 2:k=n.H,g=e.length;break;default:throw"bad hour format: "+e}break;case 77:switch(e.length){case 1:case 2:k=n.M,g=e.length;break;default:throw"bad minute format: "+e}break;case 115:if(e!="s"&&e!="ss"&&e!=".0"&&e!=".00"&&e!=".000")throw"bad second format: "+e;return n.u===0&&(e=="s"||e=="ss")?w(n.S,e.length):(d>=2?i=d===3?1e3:100:i=d===1?10:1,y=Math.round(i*(n.S+n.u)),y>=60*i&&(y=0),e==="s"?y===0?"0":""+y/i:(a=w(y,2+d),e==="ss"?a.substr(0,2):"."+a.substr(2,e.length-1)));case 90:switch(e){case"[h]":case"[hh]":k=n.D*24+n.H;break;case"[m]":case"[mm]":k=(n.D*24+n.H)*60+n.M;break;case"[s]":case"[ss]":k=((n.D*24+n.H)*60+n.M)*60+Math.round(n.S+n.u);break;default:throw"bad abstime format: "+e}g=e.length===3?1:2;break;case 101:k=v,g=1;break}var E=g>0?w(k,g):"";return E}function Q(r){var e=3;if(r.length<=e)return r;for(var n=r.length%e,d=r.substr(0,n);n!=r.length;n+=e)d+=(d.length>0?",":"")+r.substr(n,e);return d}var B=(function(){var e=/%/g;function n(f,t,s){var M=t.replace(e,""),o=t.length-M.length;return B(f,M,s*Math.pow(10,2*o))+p("%",o)}function d(f,t,s){for(var M=t.length-1;t.charCodeAt(M-1)===44;)--M;return B(f,t.substr(0,M),s/Math.pow(10,3*(t.length-M)))}function a(f,t){var s,M=f.indexOf("E")-f.indexOf(".")-1;if(f.match(/^#+0.0E\+0$/)){if(t==0)return"0.0E+0";if(t<0)return"-"+a(f,-t);var o=f.indexOf(".");o===-1&&(o=f.indexOf("E"));var c=Math.floor(Math.log(t)*Math.LOG10E)%o;if(c<0&&(c+=o),s=(t/Math.pow(10,c)).toPrecision(M+1+(o+c)%o),s.indexOf("e")===-1){var $=Math.floor(Math.log(t)*Math.LOG10E);for(s.indexOf(".")===-1?s=s.charAt(0)+"."+s.substr(1)+"E+"+($-s.length+c):s+="E+"+($-c);s.substr(0,2)==="0.";)s=s.charAt(0)+s.substr(2,o)+"."+s.substr(2+o),s=s.replace(/^0+([1-9])/,"$1").replace(/^0+\./,"0.");s=s.replace(/\+-/,"-")}s=s.replace(/^([+-]?)(\d*)\.(\d*)[Ee]/,function(F,I,P,O){return I+P+O.substr(0,(o+c)%o)+"."+O.substr(c)+"E"})}else s=t.toExponential(M);return f.match(/E\+00$/)&&s.match(/e[+-]\d$/)&&(s=s.substr(0,s.length-1)+"0"+s.charAt(s.length-1)),f.match(/E\-/)&&s.match(/e\+/)&&(s=s.replace(/e\+/,"e")),s.replace("e","E")}var y=/# (\?+)( ?)\/( ?)(\d+)/;function i(f,t,s){var M=parseInt(f[4],10),o=Math.round(t*M),c=Math.floor(o/M),$=o-c*M,F=M;return s+(c===0?"":""+c)+" "+($===0?p(" ",f[1].length+1+f[4].length):D($,f[1].length)+f[2]+"/"+f[3]+w(F,f[4].length))}function v(f,t,s){return s+(t===0?"":""+t)+p(" ",f[1].length+2+f[4].length)}var k=/^#*0*\.([0#]+)/,g=/\).*[0#]/,E=/\(###\) ###\\?-####/;function z(f){for(var t="",s,M=0;M!=f.length;++M)switch(s=f.charCodeAt(M)){case 35:break;case 63:t+=" ";break;case 48:t+="0";break;default:t+=String.fromCharCode(s)}return t}function W(f,t){var s=Math.pow(10,t);return""+Math.round(f*s)/s}function ce(f,t){var s=f-Math.floor(f),M=Math.pow(10,t);return t<(""+Math.round(s*M)).length?0:Math.round(s*M)}function Fe(f,t){return t<(""+Math.round((f-Math.floor(f))*Math.pow(10,t))).length?1:0}function q(f){return f<2147483647&&f>-2147483648?""+(f>=0?f|0:f-1|0):""+Math.floor(f)}function T(f,t,s){if(f.charCodeAt(0)===40&&!t.match(g)){var M=t.replace(/\( */,"").replace(/ \)/,"").replace(/\)/,"");return s>=0?T("n",M,s):"("+T("n",M,-s)+")"}if(t.charCodeAt(t.length-1)===44)return d(f,t,s);if(t.indexOf("%")!==-1)return n(f,t,s);if(t.indexOf("E")!==-1)return a(t,s);if(t.charCodeAt(0)===36)return"$"+T(f,t.substr(t.charAt(1)==" "?2:1),s);var o,c,$,F,I=Math.abs(s),P=s<0?"-":"";if(t.match(/^00+$/))return P+C(I,t.length);if(t.match(/^[#?]+$/))return o=C(s,0),o==="0"&&(o=""),o.length>t.length?o:z(t.substr(0,t.length-o.length))+o;if(c=t.match(y))return i(c,I,P);if(t.match(/^#+0+$/))return P+C(I,t.length-t.indexOf("0"));if(c=t.match(k))return o=W(s,c[1].length).replace(/^([^\.]+)$/,"$1."+z(c[1])).replace(/\.$/,"."+z(c[1])).replace(/\.(\d*)$/,function(J,$e){return"."+$e+p("0",z(c[1]).length-$e.length)}),t.indexOf("0.")!==-1?o:o.replace(/^0\./,".");if(t=t.replace(/^#+([0.])/,"$1"),c=t.match(/^(0*)\.(#*)$/))return P+W(I,c[2].length).replace(/\.(\d*[1-9])0*$/,".$1").replace(/^(-?\d*)$/,"$1.").replace(/^0\./,c[1].length?"0.":".");if(c=t.match(/^#{1,3},##0(\.?)$/))return P+Q(C(I,0));if(c=t.match(/^#,##0\.([#0]*0)$/))return s<0?"-"+T(f,t,-s):Q(""+(Math.floor(s)+Fe(s,c[1].length)))+"."+w(ce(s,c[1].length),c[1].length);if(c=t.match(/^#,#*,#0/))return T(f,t.replace(/^#,#*,/,""),s);if(c=t.match(/^([0#]+)(\\?-([0#]+))+$/))return o=l(T(f,t.replace(/[\\-]/g,""),s)),$=0,l(l(t.replace(/\\/g,"")).replace(/[0#]/g,function(J){return $<o.length?o.charAt($++):J==="0"?"0":""}));if(t.match(E))return o=T(f,"##########",s),"("+o.substr(0,3)+") "+o.substr(3,3)+"-"+o.substr(6);var O="";if(c=t.match(/^([#0?]+)( ?)\/( ?)([#0?]+)/))return $=Math.min(c[4].length,7),F=ie(I,Math.pow(10,$)-1,!1),o=""+P,O=B("n",c[1],F[1]),O.charAt(O.length-1)==" "&&(O=O.substr(0,O.length-1)+"0"),o+=O+c[2]+"/"+c[3],O=U(F[2],$),O.length<c[4].length&&(O=z(c[4].substr(c[4].length-O.length))+O),o+=O,o;if(c=t.match(/^# ([#0?]+)( ?)\/( ?)([#0?]+)/))return $=Math.min(Math.max(c[1].length,c[4].length),7),F=ie(I,Math.pow(10,$)-1,!0),P+(F[0]||(F[1]?"":"0"))+" "+(F[1]?D(F[1],$)+c[2]+"/"+c[3]+U(F[2],$):p(" ",2*$+1+c[2].length+c[3].length));if(c=t.match(/^[#0?]+$/))return o=C(s,0),t.length<=o.length?o:z(t.substr(0,t.length-o.length))+o;if(c=t.match(/^([#0?]+)\.([#0]+)$/)){o=""+s.toFixed(Math.min(c[2].length,10)).replace(/([^0])0+$/,"$1"),$=o.indexOf(".");var ke=t.indexOf(".")-$,Ge=t.length-o.length-ke;return z(t.substr(0,ke)+o+t.substr(t.length-Ge))}if(c=t.match(/^00,000\.([#0]*0)$/))return $=ce(s,c[1].length),s<0?"-"+T(f,t,-s):Q(q(s)).replace(/^\d,\d{3}$/,"0$&").replace(/^\d*$/,function(J){return"00,"+(J.length<3?w(0,3-J.length):"")+J})+"."+w($,c[1].length);switch(t){case"###,##0.00":return T(f,"#,##0.00",s);case"###,###":case"##,###":case"#,###":var Ee=Q(C(I,0));return Ee!=="0"?P+Ee:"";case"###,###.00":return T(f,"###,##0.00",s).replace(/^0\./,".");case"#,###.00":return T(f,"#,##0.00",s).replace(/^0\./,".");default:}throw new Error("unsupported format |"+t+"|")}function be(f,t,s){for(var M=t.length-1;t.charCodeAt(M-1)===44;)--M;return B(f,t.substr(0,M),s/Math.pow(10,3*(t.length-M)))}function Se(f,t,s){var M=t.replace(e,""),o=t.length-M.length;return B(f,M,s*Math.pow(10,2*o))+p("%",o)}function te(f,t){var s,M=f.indexOf("E")-f.indexOf(".")-1;if(f.match(/^#+0.0E\+0$/)){if(t==0)return"0.0E+0";if(t<0)return"-"+te(f,-t);var o=f.indexOf(".");o===-1&&(o=f.indexOf("E"));var c=Math.floor(Math.log(t)*Math.LOG10E)%o;if(c<0&&(c+=o),s=(t/Math.pow(10,c)).toPrecision(M+1+(o+c)%o),!s.match(/[Ee]/)){var $=Math.floor(Math.log(t)*Math.LOG10E);s.indexOf(".")===-1?s=s.charAt(0)+"."+s.substr(1)+"E+"+($-s.length+c):s+="E+"+($-c),s=s.replace(/\+-/,"-")}s=s.replace(/^([+-]?)(\d*)\.(\d*)[Ee]/,function(F,I,P,O){return I+P+O.substr(0,(o+c)%o)+"."+O.substr(c)+"E"})}else s=t.toExponential(M);return f.match(/E\+00$/)&&s.match(/e[+-]\d$/)&&(s=s.substr(0,s.length-1)+"0"+s.charAt(s.length-1)),f.match(/E\-/)&&s.match(/e\+/)&&(s=s.replace(/e\+/,"e")),s.replace("e","E")}function b(f,t,s){if(f.charCodeAt(0)===40&&!t.match(g)){var M=t.replace(/\( */,"").replace(/ \)/,"").replace(/\)/,"");return s>=0?b("n",M,s):"("+b("n",M,-s)+")"}if(t.charCodeAt(t.length-1)===44)return be(f,t,s);if(t.indexOf("%")!==-1)return Se(f,t,s);if(t.indexOf("E")!==-1)return te(t,s);if(t.charCodeAt(0)===36)return"$"+b(f,t.substr(t.charAt(1)==" "?2:1),s);var o,c,$,F,I=Math.abs(s),P=s<0?"-":"";if(t.match(/^00+$/))return P+w(I,t.length);if(t.match(/^[#?]+$/))return o=""+s,s===0&&(o=""),o.length>t.length?o:z(t.substr(0,t.length-o.length))+o;if(c=t.match(y))return v(c,I,P);if(t.match(/^#+0+$/))return P+w(I,t.length-t.indexOf("0"));if(c=t.match(k))return o=(""+s).replace(/^([^\.]+)$/,"$1."+z(c[1])).replace(/\.$/,"."+z(c[1])),o=o.replace(/\.(\d*)$/,function(J,$e){return"."+$e+p("0",z(c[1]).length-$e.length)}),t.indexOf("0.")!==-1?o:o.replace(/^0\./,".");if(t=t.replace(/^#+([0.])/,"$1"),c=t.match(/^(0*)\.(#*)$/))return P+(""+I).replace(/\.(\d*[1-9])0*$/,".$1").replace(/^(-?\d*)$/,"$1.").replace(/^0\./,c[1].length?"0.":".");if(c=t.match(/^#{1,3},##0(\.?)$/))return P+Q(""+I);if(c=t.match(/^#,##0\.([#0]*0)$/))return s<0?"-"+b(f,t,-s):Q(""+s)+"."+p("0",c[1].length);if(c=t.match(/^#,#*,#0/))return b(f,t.replace(/^#,#*,/,""),s);if(c=t.match(/^([0#]+)(\\?-([0#]+))+$/))return o=l(b(f,t.replace(/[\\-]/g,""),s)),$=0,l(l(t.replace(/\\/g,"")).replace(/[0#]/g,function(J){return $<o.length?o.charAt($++):J==="0"?"0":""}));if(t.match(E))return o=b(f,"##########",s),"("+o.substr(0,3)+") "+o.substr(3,3)+"-"+o.substr(6);var O="";if(c=t.match(/^([#0?]+)( ?)\/( ?)([#0?]+)/))return $=Math.min(c[4].length,7),F=ie(I,Math.pow(10,$)-1,!1),o=""+P,O=B("n",c[1],F[1]),O.charAt(O.length-1)==" "&&(O=O.substr(0,O.length-1)+"0"),o+=O+c[2]+"/"+c[3],O=U(F[2],$),O.length<c[4].length&&(O=z(c[4].substr(c[4].length-O.length))+O),o+=O,o;if(c=t.match(/^# ([#0?]+)( ?)\/( ?)([#0?]+)/))return $=Math.min(Math.max(c[1].length,c[4].length),7),F=ie(I,Math.pow(10,$)-1,!0),P+(F[0]||(F[1]?"":"0"))+" "+(F[1]?D(F[1],$)+c[2]+"/"+c[3]+U(F[2],$):p(" ",2*$+1+c[2].length+c[3].length));if(c=t.match(/^[#0?]+$/))return o=""+s,t.length<=o.length?o:z(t.substr(0,t.length-o.length))+o;if(c=t.match(/^([#0]+)\.([#0]+)$/)){o=""+s.toFixed(Math.min(c[2].length,10)).replace(/([^0])0+$/,"$1"),$=o.indexOf(".");var ke=t.indexOf(".")-$,Ge=t.length-o.length-ke;return z(t.substr(0,ke)+o+t.substr(t.length-Ge))}if(c=t.match(/^00,000\.([#0]*0)$/))return s<0?"-"+b(f,t,-s):Q(""+s).replace(/^\d,\d{3}$/,"0$&").replace(/^\d*$/,function(J){return"00,"+(J.length<3?w(0,3-J.length):"")+J})+"."+w(0,c[1].length);switch(t){case"###,###":case"##,###":case"#,###":var Ee=Q(""+I);return Ee!=="0"?P+Ee:"";default:if(t.match(/\.[0#?]*$/))return b(f,t.slice(0,t.lastIndexOf(".")),s)+z(t.slice(t.lastIndexOf(".")))}throw new Error("unsupported format |"+t+"|")}return function(t,s,M){return(M|0)===M?b(t,s,M):T(t,s,M)}})();function Te(r){for(var e=[],n=!1,d=0,a=0;d<r.length;++d)switch(r.charCodeAt(d)){case 34:n=!n;break;case 95:case 42:case 92:++d;break;case 59:e[e.length]=r.substr(a,d-a),a=d+1}if(e[e.length]=r.substr(a),n===!0)throw new Error("Format |"+r+"| unterminated string ");return e}h._split=Te;var De=/\[[HhMmSs\u0E0A\u0E19\u0E17]*\]/;function ge(r){for(var e=0,n="",d="";e<r.length;)switch(n=r.charAt(e)){case"G":G(r,e)&&(e+=6),e++;break;case'"':for(;r.charCodeAt(++e)!==34&&e<r.length;);++e;break;case"\\":e+=2;break;case"_":e+=2;break;case"@":++e;break;case"B":case"b":if(r.charAt(e+1)==="1"||r.charAt(e+1)==="2")return!0;case"M":case"D":case"Y":case"H":case"S":case"E":case"m":case"d":case"y":case"h":case"s":case"e":case"g":return!0;case"A":case"a":case"\u4E0A":if(r.substr(e,3).toUpperCase()==="A/P"||r.substr(e,5).toUpperCase()==="AM/PM"||r.substr(e,5).toUpperCase()==="\u4E0A\u5348/\u4E0B\u5348")return!0;++e;break;case"[":for(d=n;r.charAt(e++)!=="]"&&e<r.length;)d+=r.charAt(e);if(d.match(De))return!0;break;case".":case"0":case"#":for(;e<r.length&&("0#?.,E+-%".indexOf(n=r.charAt(++e))>-1||n=="\\"&&r.charAt(e+1)=="-"&&"0#".indexOf(r.charAt(e+2))>-1););break;case"?":for(;r.charAt(++e)===n;);break;case"*":++e,(r.charAt(e)==" "||r.charAt(e)=="*")&&++e;break;case"(":case")":++e;break;case"1":case"2":case"3":case"4":case"5":case"6":case"7":case"8":case"9":for(;e<r.length&&"0123456789".indexOf(r.charAt(++e))>-1;);break;case" ":++e;break;default:++e;break}return!1}h.is_date=ge;function ne(r,e,n,d){for(var a=[],y="",i=0,v="",k="t",g,E,z,W="H";i<r.length;)switch(v=r.charAt(i)){case"G":if(!G(r,i))throw new Error("unrecognized character "+v+" in "+r);a[a.length]={t:"G",v:"General"},i+=7;break;case'"':for(y="";(z=r.charCodeAt(++i))!==34&&i<r.length;)y+=String.fromCharCode(z);a[a.length]={t:"t",v:y},++i;break;case"\\":var ce=r.charAt(++i),Fe=ce==="("||ce===")"?ce:"t";a[a.length]={t:Fe,v:ce},++i;break;case"_":a[a.length]={t:"t",v:" "},i+=2;break;case"@":a[a.length]={t:"T",v:e},++i;break;case"B":case"b":if(r.charAt(i+1)==="1"||r.charAt(i+1)==="2"){if(g==null&&(g=se(e,n,r.charAt(i+1)==="2"),g==null))return"";a[a.length]={t:"X",v:r.substr(i,2)},k=v,i+=2;break}case"M":case"D":case"Y":case"H":case"S":case"E":v=v.toLowerCase();case"m":case"d":case"y":case"h":case"s":case"e":case"g":if(e<0||g==null&&(g=se(e,n),g==null))return"";for(y=v;++i<r.length&&r.charAt(i).toLowerCase()===v;)y+=v;v==="m"&&k.toLowerCase()==="h"&&(v="M"),v==="h"&&(v=W),a[a.length]={t:v,v:y},k=v;break;case"A":case"a":case"\u4E0A":var q={t:v,v};if(g==null&&(g=se(e,n)),r.substr(i,3).toUpperCase()==="A/P"?(g!=null&&(q.v=g.H>=12?"P":"A"),q.t="T",W="h",i+=3):r.substr(i,5).toUpperCase()==="AM/PM"?(g!=null&&(q.v=g.H>=12?"PM":"AM"),q.t="T",i+=5,W="h"):r.substr(i,5).toUpperCase()==="\u4E0A\u5348/\u4E0B\u5348"?(g!=null&&(q.v=g.H>=12?"\u4E0B\u5348":"\u4E0A\u5348"),q.t="T",i+=5,W="h"):(q.t="t",++i),g==null&&q.t==="T")return"";a[a.length]=q,k=v;break;case"[":for(y=v;r.charAt(i++)!=="]"&&i<r.length;)y+=r.charAt(i);if(y.slice(-1)!=="]")throw'unterminated "[" block: |'+y+"|";if(y.match(De)){if(g==null&&(g=se(e,n),g==null))return"";a[a.length]={t:"Z",v:y.toLowerCase()},k=y.charAt(1)}else y.indexOf("$")>-1&&(y=(y.match(/\$([^-\[\]]*)/)||[])[1]||"$",ge(r)||(a[a.length]={t:"t",v:y}));break;case".":if(g!=null){for(y=v;++i<r.length&&(v=r.charAt(i))==="0";)y+=v;a[a.length]={t:"s",v:y};break}case"0":case"#":for(y=v;++i<r.length&&"0#?.,E+-%".indexOf(v=r.charAt(i))>-1;)y+=v;a[a.length]={t:"n",v:y};break;case"?":for(y=v;r.charAt(++i)===v;)y+=v;a[a.length]={t:v,v:y},k=v;break;case"*":++i,(r.charAt(i)==" "||r.charAt(i)=="*")&&++i;break;case"(":case")":a[a.length]={t:d===1?"t":v,v},++i;break;case"1":case"2":case"3":case"4":case"5":case"6":case"7":case"8":case"9":for(y=v;i<r.length&&"0123456789".indexOf(r.charAt(++i))>-1;)y+=r.charAt(i);a[a.length]={t:"D",v:y};break;case" ":a[a.length]={t:v,v},++i;break;case"$":a[a.length]={t:"t",v:"$"},++i;break;default:if(",$-+/():!^&'~{}<>=\u20ACacfijklopqrtuvwxzP".indexOf(v)===-1)throw new Error("unrecognized character "+v+" in "+r);a[a.length]={t:"t",v},++i;break}var T=0,be=0,Se;for(i=a.length-1,k="t";i>=0;--i)switch(a[i].t){case"h":case"H":a[i].t=W,k="h",T<1&&(T=1);break;case"s":(Se=a[i].v.match(/\.0+$/))&&(be=Math.max(be,Se[0].length-1)),T<3&&(T=3);case"d":case"y":case"M":case"e":k=a[i].t;break;case"m":k==="s"&&(a[i].t="M",T<2&&(T=2));break;case"X":break;case"Z":T<1&&a[i].v.match(/[Hh]/)&&(T=1),T<2&&a[i].v.match(/[Mm]/)&&(T=2),T<3&&a[i].v.match(/[Ss]/)&&(T=3)}switch(T){case 0:break;case 1:g.u>=.5&&(g.u=0,++g.S),g.S>=60&&(g.S=0,++g.M),g.M>=60&&(g.M=0,++g.H);break;case 2:g.u>=.5&&(g.u=0,++g.S),g.S>=60&&(g.S=0,++g.M);break}var te="",b;for(i=0;i<a.length;++i)switch(a[i].t){case"t":case"T":case" ":case"D":break;case"X":a[i].v="",a[i].t=";";break;case"d":case"m":case"y":case"h":case"H":case"M":case"s":case"e":case"b":case"Z":a[i].v=ve(a[i].t.charCodeAt(0),a[i].v,g,be),a[i].t="t";break;case"n":case"?":for(b=i+1;a[b]!=null&&((v=a[b].t)==="?"||v==="D"||(v===" "||v==="t")&&a[b+1]!=null&&(a[b+1].t==="?"||a[b+1].t==="t"&&a[b+1].v==="/")||a[i].t==="("&&(v===" "||v==="n"||v===")")||v==="t"&&(a[b].v==="/"||a[b].v===" "&&a[b+1]!=null&&a[b+1].t=="?"));)a[i].v+=a[b].v,a[b]={v:"",t:";"},++b;te+=a[i].v,i=b-1;break;case"G":a[i].t="t",a[i].v=fe(e,n);break}var f="",t,s;if(te.length>0){te.charCodeAt(0)==40?(t=e<0&&te.charCodeAt(0)===45?-e:e,s=B("n",te,t)):(t=e<0&&d>1?-e:e,s=B("n",te,t),t<0&&a[0]&&a[0].t=="t"&&(s=s.substr(1),a[0].v="-"+a[0].v)),b=s.length-1;var M=a.length;for(i=0;i<a.length;++i)if(a[i]!=null&&a[i].t!="t"&&a[i].v.indexOf(".")>-1){M=i;break}var o=a.length;if(M===a.length&&s.indexOf("E")===-1){for(i=a.length-1;i>=0;--i)a[i]==null||"n?".indexOf(a[i].t)===-1||(b>=a[i].v.length-1?(b-=a[i].v.length,a[i].v=s.substr(b+1,a[i].v.length)):b<0?a[i].v="":(a[i].v=s.substr(0,b+1),b=-1),a[i].t="t",o=i);b>=0&&o<a.length&&(a[o].v=s.substr(0,b+1)+a[o].v)}else if(M!==a.length&&s.indexOf("E")===-1){for(b=s.indexOf(".")-1,i=M;i>=0;--i)if(!(a[i]==null||"n?".indexOf(a[i].t)===-1)){for(E=a[i].v.indexOf(".")>-1&&i===M?a[i].v.indexOf(".")-1:a[i].v.length-1,f=a[i].v.substr(E+1);E>=0;--E)b>=0&&(a[i].v.charAt(E)==="0"||a[i].v.charAt(E)==="#")&&(f=s.charAt(b--)+f);a[i].v=f,a[i].t="t",o=i}for(b>=0&&o<a.length&&(a[o].v=s.substr(0,b+1)+a[o].v),b=s.indexOf(".")+1,i=M;i<a.length;++i)if(!(a[i]==null||"n?(".indexOf(a[i].t)===-1&&i!==M)){for(E=a[i].v.indexOf(".")>-1&&i===M?a[i].v.indexOf(".")+1:0,f=a[i].v.substr(0,E);E<a[i].v.length;++E)b<s.length&&(f+=s.charAt(b++));a[i].v=f,a[i].t="t",o=i}}}for(i=0;i<a.length;++i)a[i]!=null&&"n?".indexOf(a[i].t)>-1&&(t=d>1&&e<0&&i>0&&a[i-1].v==="-"?-e:e,a[i].v=B(a[i].t,a[i].v,t),a[i].t="t");var c="";for(i=0;i!==a.length;++i)a[i]!=null&&(c+=a[i].v);return c}h._eval=ne;var xe=/\[[=<>]/,ue=/\[(=|>[=]?|<[>=]?)(-?\d+(?:\.\d*)?)\]/;function pe(r,e){if(e==null)return!1;var n=parseFloat(e[2]);switch(e[1]){case"=":if(r==n)return!0;break;case">":if(r>n)return!0;break;case"<":if(r<n)return!0;break;case"<>":if(r!=n)return!0;break;case">=":if(r>=n)return!0;break;case"<=":if(r<=n)return!0;break}return!1}function ye(r,e){var n=Te(r),d=n.length,a=n[d-1].indexOf("@");if(d<4&&a>-1&&--d,n.length>4)throw new Error("cannot find right format for |"+n.join("|")+"|");if(typeof e!="number")return[4,n.length===4||a>-1?n[n.length-1]:"@"];switch(n.length){case 1:n=a>-1?["General","General","General",n[0]]:[n[0],n[0],n[0],"@"];break;case 2:n=a>-1?[n[0],n[0],n[0],n[1]]:[n[0],n[1],n[0],"@"];break;case 3:n=a>-1?[n[0],n[1],n[0],n[2]]:[n[0],n[1],n[2],"@"];break;case 4:break}var y=e>0?n[0]:e<0?n[1]:n[2];if(n[0].indexOf("[")===-1&&n[1].indexOf("[")===-1)return[d,y];if(n[0].match(xe)!=null||n[1].match(xe)!=null){var i=n[0].match(ue),v=n[1].match(ue);return pe(e,i)?[d,n[0]]:pe(e,v)?[d,n[1]]:[d,n[i!=null&&v!=null?2:1]]}return[d,y]}function Me(r,e,n){n==null&&(n={});var d="";switch(typeof r){case"string":r=="m/d/yy"&&n.dateNF?d=n.dateNF:d=r;break;case"number":r==14&&n.dateNF?d=n.dateNF:d=(n.table!=null?n.table:R)[r],d==null&&(d=n.table&&n.table[S[r]]||R[S[r]]),d==null&&(d=Z[r]||"General");break}if(G(d,0))return fe(e,n);e instanceof Date&&(e=L(e,n.date1904));var a=ye(d,e);if(G(a[1]))return fe(e,n);if(e===!0)e="TRUE";else if(e===!1)e="FALSE";else if(e===""||e==null)return"";return ne(a[1],e,n,a[0])}function Ae(r,e){if(typeof e!="number"){e=+e||-1;for(var n=0;n<392;++n){if(R[n]==null){e<0&&(e=n);continue}if(R[n]==r){e=n;break}}e<0&&(e=391)}return R[e]=r,e}h.load=Ae,h._table=R,h.get_table=function(){return R},h.load_table=function(e){for(var n=0;n!=392;++n)e[n]!==void 0&&Ae(e[n],n)},h.init_table=ee,h.format=Me};mr(er);typeof Ne<"u"&&typeof DO_NOT_EXPORT_SSF>"u"&&(Ne.exports=er)});var Cr={};or(Cr,{format:()=>_r,unzipSync:()=>Ke});var Y=Uint8Array,le=Uint16Array,Je=Uint32Array,Ye=new Y([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),je=new Y([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),fr=new Y([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),Xe=function(u,h){for(var l=new le(31),p=0;p<31;++p)l[p]=h+=1<<u[p-1];for(var w=new Je(l[30]),p=1;p<30;++p)for(var D=l[p];D<l[p+1];++D)w[D]=D-l[p]<<5|p;return[l,w]},Qe=Xe(Ye,2),We=Qe[0],vr=Qe[1];We[28]=258,vr[258]=28;var qe=Xe(je,0),gr=qe[0],Dr=qe[1],Be=new le(32768);for(_=0;_<32768;++_)ae=(_&43690)>>>1|(_&21845)<<1,ae=(ae&52428)>>>2|(ae&13107)<<2,ae=(ae&61680)>>>4|(ae&3855)<<4,Be[_]=((ae&65280)>>>8|(ae&255)<<8)>>>1;var ae,_,ze=(function(u,h,l){for(var p=u.length,w=0,D=new le(h);w<p;++w)u[w]&&++D[u[w]-1];var U=new le(h);for(w=0;w<h;++w)U[w]=U[w-1]+D[w-1]<<1;var H;if(l){H=new le(1<<h);var A=15-h;for(w=0;w<p;++w)if(u[w])for(var m=w<<4|u[w],C=h-u[w],G=U[u[w]-1]++<<C,N=G|(1<<C)-1;G<=N;++G)H[Be[G]>>>A]=m}else for(H=new le(p),w=0;w<p;++w)u[w]&&(H[w]=Be[U[u[w]-1]++]>>>15-u[w]);return H}),Oe=new Y(288);for(_=0;_<144;++_)Oe[_]=8;var _;for(_=144;_<256;++_)Oe[_]=9;var _;for(_=256;_<280;++_)Oe[_]=7;var _;for(_=280;_<288;++_)Oe[_]=8;var _,Ve=new Y(32);for(_=0;_<32;++_)Ve[_]=5;var _;var pr=ze(Oe,9,1);var wr=ze(Ve,5,1),Ie=function(u){for(var h=u[0],l=1;l<u.length;++l)u[l]>h&&(h=u[l]);return h},V=function(u,h,l){var p=h/8|0;return(u[p]|u[p+1]<<8)>>(h&7)&l},Pe=function(u,h){var l=h/8|0;return(u[l]|u[l+1]<<8|u[l+2]<<16)>>(h&7)},dr=function(u){return(u+7)/8|0},Le=function(u,h,l){(h==null||h<0)&&(h=0),(l==null||l>u.length)&&(l=u.length);var p=new(u.BYTES_PER_ELEMENT==2?le:u.BYTES_PER_ELEMENT==4?Je:Y)(l-h);return p.set(u.subarray(h,l)),p};var xr=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],X=function(u,h,l){var p=new Error(h||xr[u]);if(p.code=u,Error.captureStackTrace&&Error.captureStackTrace(p,X),!l)throw p;return p},yr=function(u,h,l){var p=u.length;if(!p||l&&l.f&&!l.l)return h||new Y(0);var w=!h||l,D=!l||l.i;l||(l={}),h||(h=new Y(p*3));var U=function(Ae){var r=h.length;if(Ae>r){var e=new Y(Math.max(r*2,Ae));e.set(h),h=e}},H=l.f||0,A=l.p||0,m=l.b||0,C=l.l,G=l.d,N=l.m,j=l.n,ee=p*8;do{if(!C){H=V(u,A,1);var R=V(u,A+1,3);if(A+=3,R)if(R==1)C=pr,G=wr,N=9,j=5;else if(R==2){var ie=V(u,A,31)+257,se=V(u,A+10,15)+4,we=ie+V(u,A+5,31)+1;A+=14;for(var he=new Y(we),de=new Y(19),L=0;L<se;++L)de[fr[L]]=V(u,A+L*3,7);A+=se*3;for(var me=Ie(de),_e=(1<<me)-1,fe=ze(de,me,1),L=0;L<we;){var Ce=fe[V(u,A,_e)];A+=Ce&15;var S=Ce>>>4;if(S<16)he[L++]=S;else{var oe=0,ve=0;for(S==16?(ve=3+V(u,A,3),A+=2,oe=he[L-1]):S==17?(ve=3+V(u,A,7),A+=3):S==18&&(ve=11+V(u,A,127),A+=7);ve--;)he[L++]=oe}}var Q=he.subarray(0,ie),B=he.subarray(ie);N=Ie(Q),j=Ie(B),C=ze(Q,N,1),G=ze(B,j,1)}else X(1);else{var S=dr(A)+4,x=u[S-4]|u[S-3]<<8,Z=S+x;if(Z>p){D&&X(0);break}w&&U(m+x),h.set(u.subarray(S,Z),m),l.b=m+=x,l.p=A=Z*8,l.f=H;continue}if(A>ee){D&&X(0);break}}w&&U(m+131072);for(var Te=(1<<N)-1,De=(1<<j)-1,ge=A;;ge=A){var oe=C[Pe(u,A)&Te],ne=oe>>>4;if(A+=oe&15,A>ee){D&&X(0);break}if(oe||X(2),ne<256)h[m++]=ne;else if(ne==256){ge=A,C=null;break}else{var xe=ne-254;if(ne>264){var L=ne-257,ue=Ye[L];xe=V(u,A,(1<<ue)-1)+We[L],A+=ue}var pe=G[Pe(u,A)&De],ye=pe>>>4;pe||X(3),A+=pe&15;var B=gr[ye];if(ye>3){var ue=je[ye];B+=Pe(u,A)&(1<<ue)-1,A+=ue}if(A>ee){D&&X(0);break}w&&U(m+131072);for(var Me=m+xe;m<Me;m+=4)h[m]=h[m-B],h[m+1]=h[m+1-B],h[m+2]=h[m+2-B],h[m+3]=h[m+3-B];m=Me}}l.l=C,l.p=ge,l.b=m,l.f=H,C&&(H=1,l.m=N,l.d=G,l.n=j)}while(!H);return m==h.length?h:Le(h,0,m)};var Mr=new Y(0);var re=function(u,h){return u[h]|u[h+1]<<8},K=function(u,h){return(u[h]|u[h+1]<<8|u[h+2]<<16|u[h+3]<<24)>>>0},He=function(u,h){return K(u,h)+K(u,h+4)*4294967296};function Ar(u,h){return yr(u,h)}var Ze=typeof TextDecoder<"u"&&new TextDecoder,br=0;try{Ze.decode(Mr,{stream:!0}),br=1}catch{}var kr=function(u){for(var h="",l=0;;){var p=u[l++],w=(p>127)+(p>223)+(p>239);if(l+w>u.length)return[h,Le(u,l-1)];w?w==3?(p=((p&15)<<18|(u[l++]&63)<<12|(u[l++]&63)<<6|u[l++]&63)-65536,h+=String.fromCharCode(55296|p>>10,56320|p&1023)):w&1?h+=String.fromCharCode((p&31)<<6|u[l++]&63):h+=String.fromCharCode((p&15)<<12|(u[l++]&63)<<6|u[l++]&63):h+=String.fromCharCode(p)}};function Er(u,h){if(h){for(var l="",p=0;p<u.length;p+=16384)l+=String.fromCharCode.apply(null,u.subarray(p,p+16384));return l}else{if(Ze)return Ze.decode(u);var w=kr(u),D=w[0],U=w[1];return U.length&&X(8),D}}var $r=function(u,h){return h+30+re(u,h+26)+re(u,h+28)},zr=function(u,h,l){var p=re(u,h+28),w=re(u,h+30),D=Er(u.subarray(h+46,h+46+p),!(re(u,h+8)&2048)),U=h+46+p,H=K(u,h+20),A=l&&H==4294967295?Or(u,U,w):[H,K(u,h+24),K(u,h+42)],m=A[0],C=A[1],G=A[2];return[re(u,h+10),m,C,D,U+w+re(u,h+32),G]},Or=function(u,h,l){for(var p=h+l;re(u,h)!=1;h+=4+re(u,h+2))h+4>p&&X(13);return[He(u,h+12),He(u,h+4),He(u,h+20)]};function Ke(u,h){for(var l={},p=u.length-22;K(u,p)!=101010256;--p)(!p||u.length-p>65558)&&X(13);var w=re(u,p+8);if(!w)return{};var D=K(u,p+16),U=D==4294967295||w==65535;if(U){var H=K(u,p-12);U=K(u,H)==101075792,U&&(w=K(u,H+32),D=K(u,H+48))}for(var A=h&&h.filter,m=0;m<w;++m){var C=zr(u,D,U),G=C[0],N=C[1],j=C[2],ee=C[3],R=C[4],S=C[5],x=$r(u,S);D=R,(!A||A({name:ee,size:N,originalSize:j,compression:G}))&&(G?G==8?l[ee]=Ar(u.subarray(x,x+N),new Y(j)):X(14,"unknown compression type "+G):l[ee]=Le(u,x,x+N))}return l}var nr=cr(rr()),_r=nr.default.format;return lr(Cr);})();
