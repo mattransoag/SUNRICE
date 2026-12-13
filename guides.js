@@ -56,9 +56,9 @@
     );
   }
   function version() {
-    document.querySelector(".logo small").textContent = "Phân phối • V4.0";
+    document.querySelector(".logo small").textContent = "Phân phối • V4.1";
     const f = app.querySelector("footer");
-    if (f) f.textContent = f.textContent.replace(/V3\.[23]/, "V4.0");
+    if (f) f.textContent = f.textContent.replace(/V3\.[23]/, "V4.1");
   }
   go = function (i) {
     clearImage();

@@ -120,7 +120,7 @@ function priceReceipt(o) {
     o.tier +
     "T · " +
     money(o.total) +
-    "</h3><p>Tạm tính theo tổng thùng của một lần nhận. 1T = 1 thùng.</p></div>"
+    "</h3>"+CS.receipt(o)+"<p>Tạm tính theo tổng thùng của một lần nhận. 1T = 1 thùng.</p></div>"
   );
 }
 function pricePrint(el) {
@@ -178,7 +178,9 @@ function priceCalc() {
     total,
     tier: tiers[i],
   };
-  $("pView").innerHTML = priceReceipt(o);
+  const detail=d?CS.apply(o,d,b.meta[0]):""
+  if(d)$("pSum").textContent=count+" thùng · "+tiers[i]+"T · "+money(o.total)+" · Giảm "+money(sum(lines,l=>l[2]*l[4])-o.total)+" so với 1T"+(i<3?" · Thêm "+(tiers[i+1]-count)+" thùng lên "+tiers[i+1]+"T":"")
+  $("pView").innerHTML = detail+priceReceipt(o);
   if (d) return o;
 }
 async function priceSave(type) {

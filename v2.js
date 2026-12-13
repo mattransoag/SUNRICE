@@ -845,6 +845,7 @@ function login() {
   );
 }
 function enter(j) {
+  CS.reset();
   pop.replaceChildren();
   if(vaultKey&&[4,6].includes(j))vaultLock();netTab=0;nf={};deskFilter=-1;R = j;catPick=[];ready40=false;catType=-1;catQuery="";catHidden=false;
   sessionStorage.setItem("sr-role", j);
@@ -955,7 +956,7 @@ function go(i) {
       productPage,
       desk,netPage,
     ][i]() +
-    "<footer>SUNRISE V4.0 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V4.1 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -1217,8 +1218,8 @@ function order(j) {
         db.p.map((p) => p[0]),
       ) +
       field("Số lượng", "q", "number", 10, 1) +
-      field("Chương trình", "m", ["Tiêu chuẩn", "Đông Xuân • 5%"]) +
-      (R < 2 ? field("Hoa hồng (%)", "h", "number", 2, 0, 50) : "") +
+      field("Chương trình", "m", ["Tiêu chuẩn · đơn thử"]) +
+      (R < 2 ? field("Hoa hồng (%)", "h", "number", 0, 0, 50) : "") +
       "<div id=estimate class=chip></div>",
     (d) => {
       if(!db.p[d.p]?.[1])return no("Chưa có giá");
@@ -1228,13 +1229,13 @@ function order(j) {
           p: +d.p,
           q: +d.q,
           m: +d.m ? "Đông Xuân" : "Tiêu chuẩn",
-          c: +d.m * 5,
-          h: +(d.h ?? 2),
+          c: 0,
+          h: +(d.h ?? 0),
           t: Date.now(),
           paid: 0,
           status: 0,
           ledger: [],
-          levels: [...db.levels],
+          levels: [0,0,0,0,0],
           history: [],
         };
       if (out(a) + net(o) > limit(a) || available(db.a[a].r, o.p) < o.q)
@@ -1250,7 +1251,7 @@ function order(j) {
   f.oninput = () => {
     let a = A[f.a.value],
       p = +f.p.value,
-      v = db.p[p][1] * f.q.value * (1 - f.m.value * 0.05),
+      v = db.p[p][1] * f.q.value,
       q = available(db.a[a].r, p);
     $("estimate").innerHTML =
       packFor(p,90)+"Thành tiền <b>" +
@@ -1498,7 +1499,7 @@ const tierNames = ["VIP", "A", "B", "C", "D"];
 
 db.accounts ??= {};
 db.tierLog ??= [];
-const thresholds = [500e6, 100e6, 50e6, 10e6, 0];
+const thresholds = [500e6+1, 100e6, 50e6, 10e6+1, 0];
 function dealerTier(v) {
   return tierNames[thresholds.findIndex((n) => v >= n)];
 }
@@ -1627,11 +1628,11 @@ function tierRules() {
   panel(
     "Xét hạng theo năm",
     table("Loại|Doanh số lũy kế (triệu đồng)", [
-      ["VIP", "Từ 500"],
-      ["A", "Từ 100 đến dưới 500"],
+      ["VIP", "Trên 500"],
+      ["A", "Từ 100 đến 500"],
       ["B", "Từ 50 đến dưới 100"],
-      ["C", "Từ 10 đến dưới 50"],
-      ["D", "Dưới 10"],
+      ["C", "Trên 10 đến dưới 50"],
+      ["D", "Đến 10"],
     ]) +
       "<p>Tính lại từ 01/01 hằng năm. Khi chưa có báo cáo kế toán, dùng đơn đã giao theo ngày lập trước giảm giá. Khi kế toán nhập số, chỉ cộng các tháng đã nhập của đại lý trong năm. Báo cáo tháng, quý, vụ dùng để so sánh, không đổi hạng năm.</p>",
   );
@@ -2511,71 +2512,7 @@ function recordSurvey(s) {
     },
   );
 }
-function policies() {
-  let h = new Set(
-      logs("survey")
-        .filter((x) => x.v[0] === "Cao")
-        .map((x) => x.a),
-    ).size,
-    c = logs("rival").length;
-  return (
-    policyHub()+box(
-      "Mức giảm khi tất toán",
-      "<p>Mức minh họa áp dụng cho đơn mới. Đơn V1 giữ nguyên điều kiện 30 ngày.</p>" +
-        table("Trong ngày|≤ 15 ngày|≤ 30 ngày|≤ 60 ngày|≤ 90 ngày", [
-          db.levels.map((x) => x + "%"),
-        ]),
-      R === 1 ? btn("Điều chỉnh", "rates()") : "",
-    ) +
-    (db.policy.length||R===1?box("Tài liệu và thông báo cũ",table("Kỳ|Nội dung|Tệp",db.policy.map(x=>[x.k,esc(x.n),x.f?'<a download="chinh-sach.pdf" href="'+x.f+'">Tải PDF</a>':'—'])),R===1?btn("Thêm thông báo / PDF","policy()"):""):"")+
-    (R === 4
-      ? ""
-      : box(
-          "Gợi ý từ khảo sát",
-          table("Kỳ|Đề xuất", [
-            [
-              "Tháng",
-              c
-                ? "Đối chiếu " + c + " ghi nhận cạnh tranh trước khi duyệt giá"
-                : "Khảo sát chương trình đối thủ",
-            ],
-            [
-              "Vụ",
-              "Ưu tiên xác minh nhu cầu tại " + h + " đại lý tiềm năng cao",
-            ],
-            [
-              "Năm",
-              "Kiểm tra hạn mức của " +
-                new Set(late.map((o) => o.a)).size +
-                " đại lý quá hạn",
-            ],
-          ]),
-        ))
-  );
-}
-function rates() {
-  modal(
-    "Mức giảm cho đơn mới",
-    [0, 15, 30, 60, 90]
-      .map((x, j) =>
-        field(
-          "Trong " + x + " ngày (%)",
-          "n" + j,
-          "number",
-          db.levels[j],
-          0,
-          99,
-        ).replace('type="number"', 'type="number" step="0.1"'),
-      )
-      .join(""),
-    (d) => {
-      let a = Object.values(d).map(v=>v===""?null:+v);
-      if (a.some((v, j) => j && v > a[j - 1]))
-        return no("Mức giảm cần giảm dần hoặc bằng nhau");
-      db.levels = a;
-    },
-  );
-}
+function policies(){return CS.render()}
 function projection() {
   return box(
     "Dự toán 30 ngày tới",
@@ -2993,7 +2930,7 @@ function start() {
   }
 }
 
-document.querySelector(".logo small").textContent="Phân phối • V4.0";
+document.querySelector(".logo small").textContent="Phân phối • V4.1";
 const families=["A. NHÓM THUỐC TRỪ CHUỘT - NGÂM GIỐNG - CỎ", "B. NHÓM THUỐC TRỪ SÂU - RẦY - RỆP - NHỆN -- BỌ TRĨ - MUỖI HÀNH", "C. NHÓM THUỐC TRỪ BỆNH", "D. NHÓM THUỐC ĐIỀU HÒA SINH TRƯỞNG - KÍCH THÍCH TĂNG TRƯỞNG - SIÊU LƯU DẪN"]
 const books=['Trang 1 · C, D','Trang 2 · B','Trang 3 · A, B','Quy trình chăm sóc cây lúa'],sizes=[[1812,1146],[1826,454],[1838,806],[2048,795]]
 const originalProducts=[
@@ -3992,8 +3929,8 @@ async function actDoc(id, k) {
 }
 
 let loadingPDF;
-async function pdfDoc(id) {
-  const x = visibleDocs().find((d) => d.id === id);
+async function pdfDoc(id,custom=null) {
+  const x = custom||visibleDocs().find((d) => d.id === id);
   if (!x) return;
   try {
     if (!window.jspdf)
@@ -4105,18 +4042,18 @@ async function pdfDoc(id) {
       y += 5;
     }
     header();
-    para(docTitle(x.type).toLocaleUpperCase("vi"), 15, true, green);
+    para((custom?x.title:docTitle(x.type)).toLocaleUpperCase("vi"), 15, true, green);
     para("Kính gửi Tổng Giám đốc Công ty", 11, true);
-    docMeta(x).forEach((t) => para(t, 9, false, grey, 1));
+    (custom?x.meta:docMeta(x)).forEach((t) => para(t, 9, false, grey, 1));
     y += 4;
-    for (let [l, t] of docText(x)) {
+    for (let [l, t] of (custom?x.content:docText(x))) {
       need(14);
       para(l, 10, true, l === "Cần lưu ý" ? accent : green, 0);
       para(t);
     }
     let g = x.data.graph,
       max = Math.max(1, ...g.items.map((k) => k[1]));
-    section(g.label);
+    if(g.label)section(g.label);
     for (let [n, v] of g.items) {
       need(13);
       let label = clean(n);
@@ -4599,6 +4536,7 @@ async function netCommit() {
     )
   )
     return;
+  if(network?.rules41)staged.rules41=network.rules41;
   staged.y = +y.value;
   if (await persistNet(staged)) {
     staged = null;
@@ -5281,12 +5219,12 @@ function row40(i){return book40()?.rows.find(r=>rowSku(...r)===i)}
 function price40(i){const r=row40(i);return r?money(r[3])+' · 1T':db.p[i]?.[1]?money(db.p[i][1])+' · bản thử':book40()?'Chờ cập nhật':'Chưa mở bảng giá'}
 function linked40(i){
  const t=db.items[i],r=row40(i)
- const docs=publications.filter(d=>d.sku===i||(d.sku==null&&d.type===t.group))
+
  const data=window.guideUI?.profile(i)
  return '<div style="margin:12px 0;overflow-wrap:anywhere">'+
  (r?'<h3>'+esc(book40().meta[0])+' · '+esc(r[1])+' × '+r[2]+'</h3>'+table('1T|5T|10T|20T',[r.slice(3).map(money)])+'<p>'+esc(book40().meta.slice(2).join(' · '))+'</p>':'')+
  (R===4?'':(data||'')+'<div class=item>'+btn('Tài liệu hướng dẫn','guideUI.product('+i+')')+(t.ref?pill('Bảng hoạt chất · STT '+t.ref):'')+'</div>')+
- '<h3>Chính sách và khuyến mãi</h3>'+(docs.map(d=>'<details><summary>'+esc(d.title)+'</summary>'+policyContent(d)+'</details>').join('')||'Chưa có chính sách liên kết')+
+ '<h3>Chính sách và khuyến mãi</h3>'+CS.linked(i)+
  (book40()?'<p>Tồn kho · '+regions.map((r,j)=>r+' '+(network.pricing.stock?.[j+'-'+i]??'—')).filter((v,j)=>R!==2||!j).join(' · ')+'</p><p>Đã giao trong phạm vi đang xem · '+sum(lines40().filter(l=>l.p===i),l=>l.q)+' đơn vị</p>':'')+'</div>'
 }
 function openQuote40(i){
@@ -5368,6 +5306,7 @@ async function complete40(i,cancel=false){
  if(!(next.stock?.[id]>=q))return no('Kiểm tra tồn kho '+x.zone+' · '+name)
  next.stock[id]-=q
  }
+ if(!CS.takeGifts(x,next,j))return
  x.delivered=Date.now()
  }
  if(!confirm(cancel?'Hủy đơn này?':'Xác nhận đã giao đủ và thu '+money(o.total)+'? Kho '+o.zone+' sẽ được trừ theo đơn.'))return
@@ -5385,6 +5324,1202 @@ function report40(a,z,r){
 
 bootProducts()
 try{localStorage.setItem("sunV4",JSON.stringify(db))}catch{}
+const CS = (() => {
+  const types = [
+    "Bán hàng phổ thông",
+    "Hàng chiến lược",
+    "Khuyến mãi",
+    "Công nợ",
+    "Thanh toán sớm",
+    "Quyền lợi đại lý",
+    "Hoa hồng nhân viên",
+    "Thi đua và khen thưởng",
+    "Hỗ trợ thị trường",
+    "Đổi trả hàng",
+  ];
+  const stages = [
+    "Bản nháp",
+    "Chờ duyệt",
+    "Cần điều chỉnh",
+    "Đã duyệt",
+    "Đã ban hành",
+    "Đã dừng",
+    "Đã thay thế",
+  ];
+  const dateNow = () => dateInput(Date.now()),
+    privateMode = () => !!(network && vaultKey);
+  const storeKey =
+    location.protocol === "file:" ? "sr.rules.offline41" : "sr.rules.web41";
+  const records = () =>
+    privateMode()
+      ? network.rules41 || []
+      : JSON.parse(localStorage.getItem(storeKey) || "[]");
+  const people = () =>
+    privateMode()
+      ? network.rows.map((x) => ({
+          id: String(x.id),
+          n: x.n,
+          zone: x.zone,
+          tier: netGrade(x),
+          pay: x.pay,
+        }))
+      : db.a.map((x, i) => ({
+          id: String(i),
+          n: x.n,
+          zone: regions[x.r],
+          tier: dealerTier(dealerVolume(i)),
+        }));
+  const ref = (p) => p.code + " v" + p.v,
+    active = (p) =>
+      p.state === 4 && p.start <= dateNow() && (!p.end || p.end >= dateNow());
+  const state = (p) =>
+    p.state !== 4
+      ? stages[p.state]
+      : p.start > dateNow()
+        ? "Sắp áp dụng"
+        : active(p)
+          ? "Đang áp dụng"
+          : "Hết hạn";
+  const expires = (p) =>
+    active(p) && p.end && Date.parse(p.end) - Date.parse(dateNow()) <= 7 * day;
+  const matches = (p, d) =>
+    (!p.zone || d.zone === p.zone) &&
+    (!p.tier || p.tier === d.tier) &&
+    (!p.dealer || (p.dealer === String(d.id) && p.dealerName === d.n));
+  const skuOK = (p, i) =>
+    !!db.items[i] &&
+    (p.family === "" || +p.family === categoryOf(db.items[i], i)) &&
+    (p.sku === "" || +p.sku === i) &&
+    (p.type > 1 || db.items[i].group === p.type);
+  const eligible = (p) => {
+    if (R < 2) return true;
+    if (!active(p)) return false;
+    if (R === 4)
+      return p.publish && p.type !== 6 && matches(p, people()[target]);
+    if (R === 6) return [2, 9].includes(p.type);
+    if (R === 3 && privateMode())
+      return (
+        (!p.zone && !p.dealer) ||
+        netBase().some((d) => matches(p, { ...d, tier: netGrade(d) }))
+      );
+    if (R === 2 || R === 3)
+      return (
+        (!p.zone || p.zone === regions[0]) &&
+        (!p.dealer ||
+          people().some((d) => matches(p, d) && d.zone === regions[0]))
+      );
+    return true;
+  };
+  const control = (name, label, value = "", type = "text", attr = "") =>
+    `<label>${label}<input name="${name}" type="${type}" value="${esc(value ?? "")}" ${attr}></label>`;
+  const num = (name, label, v = "", max = 1e12, step = 1) =>
+    control(name, label, v, "number", `min="0" max="${max}" step="${step}"`);
+  const sel = (name, label, v, arr, all = "") =>
+    `<label>${label}<select name="${name}" style="min-width:0;max-width:100%">${all ? '<option value="">' + all + "</option>" : ""}${arr
+      .map((x, i) => {
+        let [k, l] = Array.isArray(x) ? x : [i, x];
+        return (
+          '<option value="' +
+          esc(k) +
+          '" ' +
+          (String(k) === String(v) ? "selected" : "") +
+          ">" +
+          esc(l) +
+          "</option>"
+        );
+      })
+      .join("")}</select></label>`;
+  const area = (name, label, v, req = "") =>
+    `<label>${label}<textarea name="${name}" maxlength="3000" ${req}>${esc(v || "")}</textarea></label>`;
+  const check = (name, label, v) =>
+    `<label class=item><input type=checkbox style="width:auto" name="${name}" ${v ? "checked" : ""}>${label}</label>`;
+  const act = (title, fn, style = "") => btn(title, "CS." + fn, style);
+  const tag = (title) =>
+    '<h3 style="color:#086643;margin:18px 0 8px">' + title + "</h3>";
+  let mode = false,
+    tab = "all",
+    kind = "",
+    account = "",
+    role = -1;
+  function reset() {
+    tab = "all";
+    kind = "";
+    account = "";
+    role = R;
+    mode = privateMode();
+  }
+  function scope(p, mask = false) {
+    return [
+      p.term,
+      p.zone || "Mọi vùng",
+      p.tier ? "Hạng " + p.tier : "Mọi hạng",
+      !mask && p.dealerName,
+      p.family !== "" && families[p.family],
+      p.sku !== "" && label40(+p.sku),
+      p.start + " → " + (p.end || "Đến thông báo mới"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  function terms(p, mask = false) {
+    return [
+      p.min && "Từ " + p.min + " thùng đủ điều kiện",
+      p.discount && "Chiết khấu " + p.discount + "%",
+      p.giftQty && "Tặng " + p.giftQty + " × " + label40(+p.gift),
+      !mask && p.comm && "Hoa hồng " + p.comm + "%",
+      p.limit && "Hạn mức " + money(p.limit),
+      p.days && "Hạn trả " + p.days + " ngày",
+      p.early?.map((x) => "≤ " + x[0] + " ngày giảm " + x[1] + "%").join(" · "),
+      p.stack ? "Cho cộng dồn" : "Không cộng dồn",
+      "Ưu tiên " + p.priority,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  function events(p) {
+    return table(
+      "Thời điểm|Người xử lý|Thao tác|Ý kiến",
+      p.log.map(([t, r, a, n]) => [dateAt(t), roles[r], esc(a), esc(n)]),
+    );
+  }
+  function card(p) {
+    const id = p.id,
+      editor = R === 1 && [0, 2].includes(p.state);
+    const buttons = [
+      editor
+        ? act("Chỉnh sửa", "edit(" + id + ")") +
+          act("Trình Tổng giám đốc", "move(" + id + ",1)", "primary")
+        : "",
+      R === 0 && p.state === 3
+        ? act("Yêu cầu sửa", "move(" + id + ",2)")
+        : R === 0 && p.state === 1
+          ? act("Phê duyệt", "move(" + id + ",3)", "primary") +
+            act("Yêu cầu sửa", "move(" + id + ",2)")
+          : "",
+      R === 1 && p.state === 3
+        ? act("Ban hành", "move(" + id + ",4)", "primary")
+        : "",
+      R === 0 && p.state === 4 ? act("Dừng áp dụng", "move(" + id + ",5)") : "",
+      R === 1 && [4, 5].includes(p.state)
+        ? act("Tạo phiên bản mới", "edit(" + id + ",true)")
+        : "",
+      R === 2 ? act("Đề xuất điều chỉnh", "suggest(" + id + ")") : "",
+      R < 2 ? act("Xuất PDF", "pdf(" + id + ")") : "",
+      p.file && R !== 4 ? act("Xem tệp gốc", "attachment(" + id + ")") : "",
+    ].join("");
+    const orders =
+      R < 2 || R === 5
+        ? visible40().filter(
+            (o) => o.delivered && o.rules?.some((x) => x.id === id),
+          )
+        : [];
+    const stats = orders.map((o) => o.rules.find((x) => x.id === id));
+    return `<details class=chip style="margin-top:10px;overflow-wrap:anywhere"><summary style="cursor:pointer"><b>${esc(p.title)}</b> ${pill(state(p), p.state === 1 ? "orange" : "blue")} ${expires(p) ? pill("Hết hạn trong 7 ngày", "orange") : ""}<p>${ref(p)} · ${types[p.type]}</p></summary><p>${esc(scope(p, R === 4))}</p><p>${esc(terms(p, R === 4))}</p><p style="white-space:pre-wrap">${esc(R === 4 ? p.notice : p.body)}</p>${p.issued ? "<p>Ban hành " + dateAt(p.issued) + "</p>" : ""}${R < 2 && p.publish ? "<p>Công bố cho đại lý · " + esc(p.notice) + "</p>" : ""}${R < 2 || R === 5 ? "<p>Đã giao " + orders.length + " đơn · Giảm " + money(sum(stats, (x) => x.discount)) + " · Hoa hồng " + money(sum(stats, (x) => x.comm)) + " · Quà " + sum(stats, (x) => x.giftQty) + "</p>" : ""}<div class=item>${buttons}</div>${R < 2 ? events(p) : ""}</details>`;
+  }
+  function render() {
+    if (role !== R || mode !== privateMode()) reset();
+    const list = records().filter(eligible);
+    const pending = list.filter((p) => p.state === 1).length;
+    let rows = list.filter((p) => kind === "" || p.type === +kind);
+    const chosen =
+      R === 4 || R === 6 ? null : people().find((d) => d.id === account);
+    if (chosen) rows = rows.filter((p) => matches(p, chosen));
+    if (tab === "live") rows = rows.filter(active);
+    if (tab === "wait") rows = rows.filter((p) => p.state === 1);
+    if (tab === "soon") rows = rows.filter(expires);
+    const tabs = [
+      ["all", "Tất cả"],
+      ["live", "Hiệu lực · " + list.filter(active).length],
+      ["soon", "Sắp hết hạn · " + list.filter(expires).length],
+      ...(R < 2 ? [["wait", "Chờ duyệt · " + pending]] : []),
+    ];
+    return (
+      box(
+        "Trung tâm chính sách",
+        `<p>${privateMode() ? "Nội bộ · Áp dụng cho đơn theo bảng giá đã mở." : R === 4 ? "Chính sách công bố cho " + esc(db.a[target].n) : "Bản thử lưu riêng trên thiết bị. Mở dữ liệu đại lý chính để làm việc nội bộ."}</p>
+ <div class=item>${tabs.map(([k, n]) => act(n, "filter('" + k + "')", tab === k ? "on" : "")).join("")}</div>
+ <div class=two>${sel("kind", "Nhóm chính sách", kind, types, "Cả 10 nhóm").replace("<select", '<select onchange="CS.kind(this.value)"')}${
+   R !== 4 && R !== 6
+     ? sel(
+         "customer",
+         "Đối chiếu theo đại lý",
+         account,
+         people()
+           .filter((d) =>
+             R === 3 && privateMode()
+               ? netBase().some((x) => String(x.id) === d.id)
+               : ![2, 3].includes(R) || d.zone === regions[0],
+           )
+           .map((d) => [d.id, d.n + " · " + d.tier]),
+         "Tất cả đại lý",
+       ).replace("<select", '<select onchange="CS.who(this.value)"')
+     : ""
+ }</div>
+ ${chosen ? "<p>" + esc(chosen.n) + " · Hạng " + chosen.tier + " · " + esc(chosen.zone || "Chưa gán vùng") + "</p>" : ""}
+ ${rows.map(card).join("") || "<p>Chưa có chính sách phù hợp.</p>"}`,
+        "<div class=item>" +
+          (R === 1 && privateMode()
+            ? act("Bản công bố riêng", "share()")
+            : "") +
+          ([4, 6].includes(R)
+            ? act("Mở bản công bố riêng", "unlockNotice()")
+            : "") +
+          (R === 1 ? act("＋ Soạn chính sách", "edit()", "primary") : "") +
+          ([0, 1, 5].includes(R) ? act("Đối soát", "settle()") : "") +
+          (R < 2 ? act("So sánh A/B", "sim()") : "") +
+          (!privateMode() && rights[R].includes(16)
+            ? btn("Mở dữ liệu", "go(16)")
+            : "") +
+          "</div>",
+      ) +
+      (R < 2 && !privateMode() && (publications.length || db.policy.length)
+        ? box(
+            "Lưu trữ V4.0",
+            "<p>Giữ để đối chiếu. Chưa áp dụng vào đơn.</p>" +
+              publications
+                .map(
+                  (d) =>
+                    "<details><summary>" +
+                    esc(d.title) +
+                    "</summary>" +
+                    policyContent(d) +
+                    btn("Tải bản cũ", "getOriginal(" + d.id + ")") +
+                    "</details>",
+                )
+                .join("") +
+              db.policy.map((d) => "<p>" + esc(d.n) + "</p>").join(""),
+          )
+        : "")
+    );
+  }
+  async function persist(rows) {
+    if (privateMode()) return persistNet({ ...network, rules41: rows });
+    try {
+      localStorage.setItem(storeKey, JSON.stringify(rows));
+      return true;
+    } catch {
+      return no("Không đủ dung lượng để lưu.");
+    }
+  }
+  function get(id) {
+    return records().find((x) => x.id === id);
+  }
+  function edit(id, copy = false) {
+    if (R !== 1) return;
+    const p = get(id) || {},
+      secret = vaultKey,
+      dbStart = records();
+    if (id && !(copy ? [4, 5] : [0, 2]).includes(p.state)) return;
+    if (copy && dbStart.some((x) => x.code === p.code && x.v > p.v))
+      return no("Đã có phiên bản mới hơn.");
+    const code =
+      p.code ||
+      "CS-" +
+        dateNow().slice(0, 4) +
+        "-" +
+        String(dbStart.length + 1).padStart(3, "0");
+    const v = (p.v || 1) + (copy ? 1 : 0);
+    const early = p.early || [];
+    const f = modal(
+      ref({ code, v }),
+      control(
+        "title",
+        "Tên chính sách",
+        p.title,
+        "text",
+        "required maxlength=150",
+      ) +
+        "<div class=two>" +
+        sel("type", "Nhóm", p.type ?? kind, types) +
+        sel(
+          "term",
+          "Kỳ",
+          p.term,
+          ["Tháng", "Vụ", "Năm", "Theo thông báo"].map((t) => [t, t]),
+        ) +
+        control(
+          "start",
+          "Hiệu lực từ",
+          p.start || dateNow(),
+          "date",
+          "required",
+        ) +
+        control("end", "Hết hạn (có thể để trống)", p.end, "date") +
+        sel(
+          "zone",
+          "Vùng",
+          p.zone,
+          regions.map((t) => [t, t]),
+          "Mọi vùng",
+        ) +
+        sel(
+          "tier",
+          "Hạng đại lý",
+          p.tier,
+          tierNames.map((t) => [t, t]),
+          "Mọi hạng",
+        ) +
+        sel(
+          "dealer",
+          "Đại lý",
+          p.dealer,
+          people().map((d) => [d.id, d.n + " · " + d.tier]),
+          "Theo phạm vi",
+        ) +
+        sel("family", "Nhóm thuốc", p.family, families, "Tất cả A–D") +
+        sel(
+          "sku",
+          "Mã sản phẩm",
+          p.sku,
+          db.p.map((t) => t[0]),
+          "Tất cả mã phù hợp",
+        ) +
+        num("priority", "Ưu tiên (số lớn trước)", p.priority ?? 0, 999) +
+        "</div>" +
+        "<p>Nhóm phổ thông và chiến lược chỉ khớp mã đã phân loại. Ngưỡng tính trên tổng thùng phù hợp trong một lần nhận.</p>" +
+        area("body", "Nội dung và điều kiện", p.body, "required") +
+        tag("Điều kiện tính tự động") +
+        "<p>Bỏ trống nếu không áp dụng. Không cộng thêm giảm giá hoặc quà vào bảng giá tiền mặt ĐX2627DSK2.</p><div class=two>" +
+        num("min", "Tối thiểu (thùng)", p.min || "", 99999) +
+        num("discount", "Giảm giá (%)", p.discount || "", 100, 0.01) +
+        sel(
+          "gift",
+          "Quà tặng theo mã",
+          p.gift,
+          db.p.map((t) => t[0]),
+          "Không tặng",
+        ) +
+        num("giftQty", "Số đơn vị tặng mỗi lần", p.giftQty || "", 99999) +
+        num(
+          "comm",
+          "Hoa hồng trên tiền sau giảm (%)",
+          p.comm || "",
+          100,
+          0.01,
+        ) +
+        num("limit", "Hạn mức công nợ (đ)", p.limit || "") +
+        num("days", "Thời hạn nợ (ngày)", p.days || "", 3650) +
+        "</div>" +
+        "<details><summary>Chiết khấu thanh toán theo số ngày</summary><p>Áp dụng khi đối soát công nợ. Nhập ngày 0 cho thanh toán ngay.</p>" +
+        Array.from(
+          { length: 5 },
+          (_, i) =>
+            "<div class=two>" +
+            num("day" + i, "Đến ngày", early[i]?.[0], 3650) +
+            num("pct" + i, "Giảm (%)", early[i]?.[1], 100, 0.01) +
+            "</div>",
+        ).join("") +
+        "</details>" +
+        check(
+          "stack",
+          "Cho cộng dồn khi tất cả chính sách cùng cho phép",
+          p.stack,
+        ) +
+        tag("Công bố và tệp đính kèm") +
+        check("publish", "Cho đại lý phù hợp xem bản công bố", p.publish) +
+        area("notice", "Nội dung công bố riêng cho đại lý", p.notice) +
+        '<label>Word, Excel hoặc PDF · tối đa 5 MB<input name=attach type=file accept=".docx,.xlsx,.pdf"></label><div id=csPreview></div>' +
+        (p.file ? check("remove", "Bỏ tệp cũ · " + esc(p.filename)) : ""),
+      async (d) => {
+        if (R !== 1 || secret !== vaultKey || !f.isConnected) return false;
+        const current = records();
+        if (JSON.stringify(current) !== JSON.stringify(dbStart))
+          return no("Dữ liệu đã đổi. Hãy mở lại.");
+        if (!d.title.trim() || !d.body.trim() || (d.end && d.end < d.start))
+          return no("Kiểm tra tên, nội dung và ngày hiệu lực.");
+        if (d.publish && (!d.notice.trim() || +d.type === 6))
+          return no("Cần bản công bố riêng. Không công bố hoa hồng nhân viên.");
+        if ((d.gift !== "") !== !!+d.giftQty)
+          return no("Chọn cả mã quà và số lượng.");
+        const x = {
+          id: copy || !id ? Date.now() : id,
+          code,
+          v,
+          state: 0,
+          log: copy || !id ? [] : p.log,
+          early: [],
+        };
+        for (const k of [
+          "title",
+          "term",
+          "body",
+          "start",
+          "end",
+          "zone",
+          "tier",
+          "dealer",
+          "family",
+          "sku",
+          "gift",
+          "notice",
+        ])
+          x[k] = d[k].trim();
+        for (const k of [
+          "type",
+          "priority",
+          "min",
+          "discount",
+          "giftQty",
+          "comm",
+          "days",
+          "limit",
+        ])
+          x[k] = +d[k];
+        x.stack = !!d.stack;
+        x.publish = !!d.publish;
+        x.dealerName = people().find((y) => y.id === d.dealer)?.n || "";
+        if (x.sku !== "" && !skuOK(x, +x.sku))
+          return no("Mã không thuộc nhóm thuốc hoặc nhóm kinh doanh đã chọn.");
+        if (x.type === 6 && (x.giftQty || x.discount || x.days || x.limit))
+          return no("Tách chính sách nhân viên khỏi quyền lợi đại lý.");
+        if (x.comm && x.type !== 6)
+          return no("Chọn nhóm Hoa hồng nhân viên để nhập tỷ lệ này.");
+        for (let i = 0; i < 5; i++) {
+          const a = d["day" + i],
+            b = d["pct" + i];
+          if (!a && !b) continue;
+          if (a === "" || b === "" || x.early.some((y) => y[0] === +a))
+            return no("Mốc ngày phải khác nhau và đủ tỷ lệ.");
+          x.early.push([+a, +b]);
+        }
+        x.early.sort((a, b) => a[0] - b[0]);
+        const file = f.elements.attach.files[0];
+        if (file) {
+          try {
+            await preview(file);
+            if (secret !== vaultKey || R !== 1 || !f.isConnected) return false;
+            x.file = await saveFile(file, secret);
+            x.filename = file.name;
+          } catch {
+            return no("Không lưu được tệp. Kiểm tra định dạng và dung lượng.");
+          }
+        } else if (!d.remove && p.file) {
+          x.file = p.file;
+          x.filename = p.filename;
+        }
+        if (secret !== vaultKey || R !== 1 || !f.isConnected) return false;
+        x.log.push([
+          Date.now(),
+          R,
+          copy ? "Tạo phiên bản" : id ? "Cập nhật" : "Soạn thảo",
+          x.title,
+        ]);
+        if (!(await persist([x, ...current.filter((y) => y.id !== x.id)])))
+          return false;
+        reset();
+        go(9);
+        return "skip";
+      },
+      "Lưu bản nháp",
+    );
+    pop.style.width = "min(92vw,850px)";
+    f.elements.attach.onchange = async () => {
+      const el = $("csPreview");
+      el.textContent = "Đang kiểm tra…";
+      try {
+        el.innerHTML = await preview(f.elements.attach.files[0]);
+      } catch {
+        el.textContent = "Tệp không đọc được hoặc vượt 5 MB.";
+      }
+    };
+  }
+
+  async function preview(file) {
+    if (!file || file.size > 5242880 || !file.size) throw Error();
+    const ext = file.name.split(".").pop().toLowerCase(),
+      bytes = new Uint8Array(await file.arrayBuffer());
+    if (
+      ext === "pdf" &&
+      new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-"
+    )
+      return "<p>PDF · " + esc(file.name) + "</p>";
+    if (!["docx", "xlsx"].includes(ext)) throw Error();
+    const parts = parseOffice(bytes, ext);
+    if (!parts.length) throw Error();
+    return policyContent({ parts });
+  }
+  function fileDB(method, val) {
+    return new Promise((ok, fail) => {
+      const r = indexedDB.open("SR41-files", 1);
+      r.onupgradeneeded = () =>
+        r.result.createObjectStore("data", { autoIncrement: true });
+      r.onerror = fail;
+      r.onsuccess = () => {
+        const db = r.result,
+          tx = db.transaction(
+            "data",
+            method === "get" ? "readonly" : "readwrite",
+          ),
+          job = tx.objectStore("data")[method](val);
+        tx.oncomplete = () => {
+          db.close();
+          ok(job.result);
+        };
+        tx.onabort = fail;
+      };
+    });
+  }
+  async function saveFile(file, key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)),
+      bytes = await file.arrayBuffer();
+    return fileDB("add", {
+      iv,
+      data: key
+        ? await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes)
+        : bytes,
+    });
+  }
+  async function attachment(id) {
+    const p = get(id),
+      key = vaultKey,
+      r = R;
+    if (!p || !eligible(p) || R === 4 || !p.file) return;
+    try {
+      const { iv, data } = await fileDB("get", p.file);
+      const file = new File(
+        [
+          key
+            ? await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data)
+            : data,
+        ],
+        p.filename,
+        {
+          type: /\.pdf$/i.test(p.filename)
+            ? "application/pdf"
+            : "application/octet-stream",
+        },
+      );
+      const content = await preview(file);
+      if (key !== vaultKey || r !== R) return;
+      const url = URL.createObjectURL(file);
+      pop.addEventListener(
+        "close",
+        () => {
+          URL.revokeObjectURL(url);
+        },
+        { once: true },
+      );
+      panel(
+        esc(p.title),
+        '<a href="' +
+          url +
+          '" download="' +
+          esc(p.filename) +
+          '">Tải tệp gốc</a>' +
+          content,
+      );
+    } catch {
+      no("Không mở được tệp trên trình duyệt này.");
+    }
+  }
+  async function move(id, state) {
+    const rows = structuredClone(records()),
+      p = rows.find((x) => x.id === id);
+    if (
+      !p ||
+      !{
+        1: R === 1 && [0, 2].includes(p.state),
+        2: R === 0 && [1, 3].includes(p.state),
+        3: R === 0 && p.state === 1,
+        4: R === 1 && p.state === 3,
+        5: R === 0 && p.state === 4,
+      }[state]
+    )
+      return;
+    let comment = "";
+    if ([2, 5].includes(state)) {
+      comment = prompt("Nhập lý do")?.trim();
+      if (!comment) return;
+    }
+    if (state === 4 && p.end && p.end < dateNow())
+      return no("Đã hết hạn, cần điều chỉnh thời gian.");
+    if (
+      state === 4 &&
+      p.start > dateNow() &&
+      rows.some((x) => x.code === p.code && active(x))
+    )
+      return no(
+        "Bản cũ đang áp dụng. Ban hành bản thay thế vào ngày hiệu lực.",
+      );
+    if (state === 3 && p.end && p.end < dateNow())
+      return no("Đã hết hạn. Yêu cầu chỉnh sửa trước khi duyệt.");
+    if (!confirm(ref(p) + " · " + stages[state] + "?")) return;
+    if (state === 4) {
+      p.issued = Date.now();
+      for (const x of rows)
+        if (x.state === 4 && x.code === p.code) {
+          x.state = 6;
+          x.log.push([Date.now(), R, "Đã thay thế", ref(p)]);
+        }
+    }
+    p.state = state;
+    p.log.push([Date.now(), R, stages[state], comment]);
+    if (await persist(rows)) {
+      if (privateMode())
+        for (const n of [4, 6]) sessionStorage.removeItem("sr41-share-" + n);
+      tab = "all";
+      go(9);
+    }
+  }
+  async function suggest(id) {
+    const rows = structuredClone(records()),
+      p = rows.find((x) => x.id === id);
+    if (R !== 2 || !p || !eligible(p)) return;
+    const t = prompt(
+      "Nội dung đề xuất gửi GĐ kinh doanh trên thiết bị này",
+    )?.trim();
+    if (t) {
+      p.log.push([Date.now(), R, "Đề xuất điều chỉnh", t]);
+      if (await persist(rows)) go(9);
+    }
+  }
+  function pdf(id) {
+    const p = get(id);
+    if (!p || R > 1) return;
+    printPDF(ref(p), p.title, [
+      types[p.type],
+      scope(p),
+      p.body,
+      terms(p),
+      p.publish ? "Nội dung công bố · " + p.notice : "Nội bộ",
+      ...p.log.map(
+        ([t, r, a, n]) => dateAt(t) + " · " + roles[r] + " · " + a + " " + n,
+      ),
+    ]);
+  }
+  function printPDF(code, title, text, grid = []) {
+    const doc = {
+      code,
+      title,
+      meta: ["Trình Tổng Giám đốc · " + dateNow()],
+      content: text.map((t) => ["", t]),
+      status: 0,
+      history: [[Date.now(), R, "Xuất hồ sơ", ""]],
+      data: {
+        graph: { label: "", items: [] },
+        list: grid.map((g) => ({
+          ...g,
+          title: "Dự toán hai phương án",
+          info: g.info || "",
+        })),
+      },
+    };
+    return pdfDoc(null, doc);
+  }
+  function sim() {
+    if (R > 1) return;
+    const option = (i) =>
+      "<div class=chip><h3>Phương án " +
+      i +
+      "</h3>" +
+      num(i + "qty", "Số lượng", "", 1e8) +
+      num(i + "price", "Giá bán mỗi đơn vị (đ)") +
+      num(i + "cost", "Giá vốn mỗi đơn vị (đ)") +
+      num(i + "percent", "Chiết khấu (%)", "", 100, 0.01) +
+      num(i + "commission", "Hoa hồng sau giảm (%)", "", 100, 0.01) +
+      num(i + "gift", "Ngân sách quà tặng (đ)") +
+      num(i + "fee", "Chi phí khác (đ)") +
+      "</div>";
+    panel(
+      "Mô phỏng chính sách",
+      sel(
+        "sku",
+        "Sản phẩm",
+        -1,
+        db.p.map((t) => t[0]),
+        "Chọn mã hoặc mô phỏng chung",
+      ) +
+        num("goal", "Mục tiêu lợi nhuận (đ)") +
+        "<div class=two>" +
+        option("A") +
+        option("B") +
+        "</div><p>Không nhập giá vốn sẽ chưa tính lợi nhuận. Chi phí tùy chọn để trống tính bằng 0. Kết quả không làm thay đổi giá bán.</p><div id=simResults></div>" +
+        act("Xuất PDF trình Tổng giám đốc", "compare(true)", "primary"),
+    );
+    pop.style.width = "min(92vw,850px)";
+    const f = pop.querySelector("form");
+    f.oninput = () => compare();
+    f.elements.sku.onchange = () => {
+      const v = f.elements.sku.value;
+      for (const i of ["A", "B"])
+        f.elements[i + "price"].value = v === "" ? "" : row40(+v)?.[3] || "";
+      compare();
+    };
+    compare();
+  }
+  function compare(pdf = false) {
+    if (R > 1 || !$("simResults")) return;
+    const f = pop.querySelector("form"),
+      d = Object.fromEntries(new FormData(f)),
+      out = $("simResults");
+    if (
+      !f.checkValidity() ||
+      !["A", "B"].every((i) => +d[i + "qty"] > 0 && +d[i + "price"] > 0)
+    ) {
+      out.textContent = "Nhập số lượng và giá bán dương cho cả hai phương án.";
+      return;
+    }
+    const values = ["A", "B"].map((i) => {
+      const n = (k) => +d[i + k],
+        qty = n("qty"),
+        gross = qty * n("price"),
+        discount = Math.round((gross * n("percent")) / 100),
+        net = gross - discount,
+        comm = Math.round((net * n("commission")) / 100),
+        fixed = n("gift") + n("fee"),
+        cost = n("cost"),
+        known = d[i + "cost"] !== "",
+        profit = net - comm - fixed - qty * cost,
+        margin =
+          n("price") * (1 - n("percent") / 100) * (1 - n("commission") / 100) -
+          cost;
+      return [
+        qty,
+        money(n("price")),
+        money(gross),
+        money(discount),
+        money(net),
+        money(comm),
+        money(n("gift")),
+        money(n("fee")),
+        known ? money(cost * qty) : "Chưa nhập",
+        known ? money(profit) : "Chưa đủ dữ liệu",
+        !known || d.goal === ""
+          ? "—"
+          : margin > 0
+            ? fmt(Math.ceil((fixed + +d.goal) / margin))
+            : "Không khả thi",
+      ];
+    });
+    const rows = [
+      "Sản lượng",
+      "Đơn giá",
+      "Doanh số",
+      "Chiết khấu",
+      "Doanh thu sau giảm",
+      "Hoa hồng",
+      "Khuyến mãi",
+      "Chi khác",
+      "Tổng giá vốn",
+      "Lợi nhuận dự kiến",
+      "SL để đạt mục tiêu",
+    ].map((s, j) => [s, values[0][j], values[1][j]]);
+    out.innerHTML = table("Chỉ tiêu|A|B", rows);
+    if (pdf)
+      printPDF(
+        "PA-" + dateNow(),
+        "So sánh chính sách A và B",
+        [
+          d.sku === "" ? "Mô phỏng chung" : label40(+d.sku),
+          "Mục tiêu lợi nhuận · " +
+            (d.goal === "" ? "Chưa đặt" : money(+d.goal)),
+          "Giả định ngân sách quà và chi khác cố định. Chưa tính thuế.",
+        ],
+        [{ headers: ["Chỉ tiêu", "A", "B"], rows }],
+      );
+  }
+
+  function apply(o, d, code) {
+    const grade = netGrade(d),
+      lock = foldText(code)
+        .replace(/[^a-z0-9]/g, "")
+        .includes("dx2627dsk2");
+    const sorted = records()
+      .filter((p) => active(p) && matches(p, { ...d, tier: grade }))
+      .sort(
+        (a, b) => b.priority - a.priority || b.issued - a.issued || b.id - a.id,
+      );
+    const used = [],
+      notes = [],
+      picked = [],
+      rates = o.lines.map(() => 0);
+    for (const p of sorted) {
+      const ids = o.lines.flatMap((l, i) => (skuOK(p, l[5]) ? [i] : []));
+      if (!ids.length) continue;
+      const n = sum(ids, (i) => o.lines[i][1]);
+      if (n < p.min) {
+        notes.push(ref(p) + " · Cần thêm " + (p.min - n) + " thùng phù hợp");
+        continue;
+      }
+      if (
+        lock &&
+        (p.discount || p.giftQty || p.early.length || p.limit || p.days)
+      ) {
+        notes.push(ref(p) + " · Không áp dụng thêm trên bảng tiền mặt");
+        continue;
+      }
+      if (
+        used.some(
+          (x) => (!x.p.stack || !p.stack) && x.ids.some((i) => ids.includes(i)),
+        )
+      ) {
+        notes.push(ref(p) + " · Không cộng dồn với chính sách ưu tiên trước");
+        continue;
+      }
+      if (
+        ids.some(
+          (i) =>
+            rates[i] + p.discount > 100 ||
+            sum(
+              used.filter((x) => x.ids.includes(i)),
+              (x) => x.p.comm,
+            ) +
+              p.comm >
+              100,
+        )
+      ) {
+        notes.push(ref(p) + " · Tổng tỷ lệ vượt 100%, đã bỏ qua");
+        continue;
+      }
+      const item = {
+        id: p.id,
+        code: ref(p),
+        title: p.title,
+        discount: 0,
+        comm: 0,
+        giftQty: p.giftQty,
+        gift: p.gift,
+        giftName: p.giftQty ? label40(+p.gift) : "",
+        visible: p.publish,
+      };
+      for (const i of ids) {
+        const l = o.lines[i],
+          base = (l[6] ??= l[3]);
+        rates[i] += p.discount;
+        const price = Math.round(base * (1 - rates[i] / 100));
+        item.discount += (l[3] - price) * l[2];
+        l[3] = price;
+      }
+      used.push({ p, ids, item });
+      picked.push(item);
+    }
+    for (const { p, ids, item } of used)
+      item.comm = Math.round(
+        (sum(ids, (i) => o.lines[i][3] * o.lines[i][2]) * p.comm) / 100,
+      );
+    o.grade = grade;
+    o.rules = picked;
+    o.total = sum(o.lines, (l) => l[2] * l[3]);
+    if (lock)
+      notes.unshift(
+        "Bảng tiền mặt · Giữ giá theo bậc, không cộng ưu đãi khác.",
+      );
+    if (d.pay === 3 || d.reason === reasonNames.length - 1)
+      notes.push("Cảnh báo thanh toán · Kiểm tra với kế toán trước khi giao.");
+    const flags = used.filter((x) => x.p.limit && o.total > x.p.limit);
+    if (flags.length)
+      notes.push(
+        "Giá trị đơn vượt hạn mức tham chiếu. Cần đối soát với kế toán.",
+      );
+    return (
+      "<div class=chip><b>Hạng " +
+      esc(grade) +
+      " · " +
+      money(o.total) +
+      "</b><p>" +
+      esc(payNames[d.pay] || "Chưa đánh giá") +
+      " · Chưa có số dư công nợ đồng bộ</p>" +
+      used
+        .map(
+          ({ p, item }) =>
+            "<p>" +
+            esc(ref(p) + " · " + p.title + " · " + terms(p)) +
+            " · Giảm " +
+            money(item.discount) +
+            (item.comm ? " · Hoa hồng " + money(item.comm) : "") +
+            "</p>",
+        )
+        .join("") +
+      notes.map((n) => "<p>" + esc(n) + "</p>").join("") +
+      "</div>"
+    );
+  }
+  function receipt(o) {
+    return (o.rules || [])
+      .map((x) =>
+        x.visible || x.discount || x.giftQty
+          ? "<p>" +
+            esc(x.visible ? x.code + " · " + x.title : "Ưu đãi") +
+            " · Giảm " +
+            money(x.discount) +
+            (x.giftQty
+              ? " · Tặng " + x.giftQty + " × " + esc(x.giftName)
+              : "") +
+            "</p>"
+          : "",
+      )
+      .join("");
+  }
+  function takeGifts(x, next, j) {
+    for (const rule of x.rules || [])
+      if (rule.giftQty) {
+        const k = j + "-" + rule.gift;
+        if (!(next.stock?.[k] >= rule.giftQty))
+          return no("Chưa đủ tồn quà tặng " + rule.giftName);
+        next.stock[k] -= rule.giftQty;
+      }
+    return true;
+  }
+  function linked(i) {
+    return (
+      records()
+        .filter((p) => eligible(p) && active(p) && skuOK(p, i))
+        .map(
+          (p) =>
+            "<details><summary>" +
+            esc(p.title) +
+            "</summary>" +
+            esc(R === 4 ? p.notice : p.body) +
+            "<p>" +
+            esc(terms(p, R === 4)) +
+            "</p></details>",
+        )
+        .join("") || "Chưa có chính sách liên kết"
+    );
+  }
+  function settle() {
+    if (![0, 1, 5].includes(R)) return;
+    const list = records().filter(
+      (x) => active(x) && (x.early.length || x.limit || x.days),
+    );
+    const dealers = people();
+    panel(
+      "Đối soát công nợ",
+      sel(
+        "buyer",
+        "Đại lý",
+        0,
+        dealers.map((x) => x.n + " · " + x.tier),
+      ) +
+        sel(
+          "prod",
+          "Sản phẩm",
+          0,
+          db.p.map((x) => x[0]),
+        ) +
+        num("boxes", "Số thùng đủ điều kiện") +
+        num("amount", "Số tiền phải trả (đ)") +
+        num("debt", "Dư nợ khác (đ)") +
+        num("days", "Số ngày đến lúc trả", 0, 3650) +
+        "<div id=csPay></div><p>Đối chiếu từng chính sách riêng, không hạch toán và không áp dụng cho đơn tiền mặt.</p>",
+    );
+    const f = pop.querySelector("form");
+    f.oninput = () => {
+      const d = Object.fromEntries(new FormData(f)),
+        buyer = dealers[+d.buyer];
+      if (!buyer || !f.checkValidity() || !+d.amount) {
+        $("csPay").textContent = "Nhập số tiền và thông tin hợp lệ.";
+        return;
+      }
+      $("csPay").innerHTML = table(
+        "Chính sách|Giảm|Cần trả|Cảnh báo",
+        list
+          .filter(
+            (x) => matches(x, buyer) && skuOK(x, +d.prod) && +d.boxes >= x.min,
+          )
+          .map((p) => {
+            const pct = p.early.find((x) => +d.days <= x[0])?.[1] || 0;
+            return [
+              ref(p),
+              pct + "%",
+              money(+d.amount - Math.round((d.amount * pct) / 100)),
+              [
+                p.limit && +d.debt + +d.amount > p.limit ? "Vượt hạn mức" : "",
+                p.days && +d.days > p.days ? "Quá hạn" : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "—",
+            ];
+          }),
+      );
+    };
+    f.oninput();
+  }
+  function share() {
+    if (R !== 1 || !privateMode()) return;
+    const all = people();
+    const f = modal(
+      "Tạo bản công bố riêng",
+      sel("person", "Người nhận", "wh", [
+        ["wh", "Thủ kho"],
+        ...all.map((d) => [d.id, d.n + " · " + d.tier]),
+      ]) +
+        "<p>Chỉ gồm chính sách còn hiệu lực. Mã dùng một lần trong cùng thẻ trình duyệt, hết hạn sau 15 phút. Có thể in bản công bố để chuyển riêng cho người nhận.</p>",
+      async (d) => {
+        const wh = d.person === "wh",
+          person = all.find((x) => x.id === d.person);
+        const rows = records().filter(
+          (p) =>
+            active(p) &&
+            (wh
+              ? [2, 9].includes(p.type)
+              : p.publish && p.type !== 6 && person && matches(p, person)),
+        );
+        if (!rows.length) return no("Không có chính sách công bố phù hợp.");
+        const notice = rows.map((p) => [
+          ref(p),
+          p.title,
+          scope(p, true),
+          terms(p, true),
+          wh ? p.body : p.notice,
+        ]);
+        const key = crypto.getRandomValues(new Uint8Array(16)),
+          iv = crypto.getRandomValues(new Uint8Array(12)),
+          secret = vaultKey;
+        const info = {
+          role: wh ? 6 : 4,
+          recipient: wh ? "Thủ kho" : person.n,
+          expires: Date.now() + 900000,
+          notice,
+        };
+        const data = await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv },
+          await crypto.subtle.importKey("raw", key, "AES-GCM", false, [
+            "encrypt",
+          ]),
+          utf8.encode(JSON.stringify(info)),
+        );
+        if (R !== 1 || secret !== vaultKey || !f.isConnected) return false;
+        const code = Array.from(key, (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+        const slot = "sr41-share-" + info.role;
+        sessionStorage.setItem(
+          slot,
+          JSON.stringify([Array.from(iv), Array.from(new Uint8Array(data))]),
+        );
+        pop.close();
+        panel(
+          "Bản công bố · " + esc(info.recipient),
+          "<p>Mã một lần cho vai trò " +
+            roles[info.role] +
+            ' trên thẻ này. Mã mới thay mã trước.</p><input readonly onclick="this.select()" value="' +
+            code +
+            '">' +
+            noticeHTML(info) +
+            btn("In / Lưu PDF", "pricePrint(this.previousElementSibling)"),
+        );
+        return false;
+      },
+      "Tạo mã",
+    );
+  }
+  function noticeHTML(info) {
+    return (
+      "<div><h2>SUNRISE · " +
+      esc(info.recipient) +
+      "</h2>" +
+      info.notice
+        .map(
+          ([code, title, s, t, n]) =>
+            "<h3>" +
+            esc(code + " · " + title) +
+            "</h3><p>" +
+            esc(s) +
+            "</p><p>" +
+            esc(t) +
+            '</p><p style="white-space:pre-wrap">' +
+            esc(n) +
+            "</p>",
+        )
+        .join("") +
+      "</div>"
+    );
+  }
+  function unlockNotice() {
+    if (![4, 6].includes(R)) return;
+    const role = R,
+      slot = "sr41-share-" + role;
+    const form = modal(
+      "Mở bản công bố riêng",
+      control(
+        "pass",
+        "Mã một lần từ GĐ kinh doanh",
+        "",
+        "password",
+        "required maxlength=32",
+      ),
+      async (d) => {
+        try {
+          if (!/^[a-f0-9]{32}$/i.test(d.pass)) throw Error();
+          const [iv, data] = JSON.parse(sessionStorage.getItem(slot));
+          const key = Uint8Array.from(d.pass.match(/../g), (c) =>
+            parseInt(c, 16),
+          );
+          const secret = await crypto.subtle.importKey(
+            "raw",
+            key,
+            "AES-GCM",
+            false,
+            ["decrypt"],
+          );
+          const info = JSON.parse(
+            new TextDecoder().decode(
+              await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv: new Uint8Array(iv) },
+                secret,
+                new Uint8Array(data),
+              ),
+            ),
+          );
+          if (
+            role !== R ||
+            info.role !== role ||
+            Date.now() > info.expires ||
+            !form.isConnected
+          )
+            throw Error();
+          sessionStorage.removeItem(slot);
+          pop.close();
+          panel("Bản công bố", noticeHTML(info));
+          const node = pop.querySelector("form");
+          setTimeout(() => {
+            if (node.isConnected) {
+              pop.close();
+              pop.replaceChildren();
+            }
+          }, info.expires - Date.now());
+          return false;
+        } catch {
+          return no("Mã không đúng, đã dùng hoặc hết hạn trên thẻ này.");
+        }
+      },
+      "Mở",
+    );
+  }
+
+  return {
+    share,
+    unlockNotice,
+    render,
+    reset,
+    apply,
+    receipt,
+    takeGifts,
+    edit,
+    move,
+    attachment,
+    sim,
+    compare,
+    pdf,
+    linked,
+    suggest,
+    settle,
+    filter(x) {
+      tab = x;
+      go(9);
+    },
+    kind(x) {
+      kind = x;
+      go(9);
+    },
+    who(x) {
+      account = x;
+      go(9);
+    },
+  };
+})();
+
 let baseline = snapshot(),
   changeSource = "Đơn hàng";
 start();readPolicies();
