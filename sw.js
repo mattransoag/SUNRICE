@@ -1,4 +1,4 @@
-const key = "sunrice-demo-2.0.1";
+const key = "sunrice-demo-2.1.0";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches

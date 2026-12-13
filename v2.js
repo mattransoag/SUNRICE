@@ -343,6 +343,7 @@ const roles = [
     "Đội ngũ & tuyến",
     "Mùa vụ",
     "Cổng đại lý",
+    "Sản phẩm công ty",
   ],
   rights = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
@@ -544,7 +545,7 @@ function go(i) {
             "</small>"
           : "") +
         btn(
-          icon(j) + pages[j],
+          icon(j === 14 ? 20 : j) + pages[j],
           "go(" + j + ");scrollTo(0,0)",
           j === i ? "on" : "",
         ),
@@ -617,8 +618,9 @@ function go(i) {
       team,
       crops,
       portal,
+      productPage,
     ][i]() +
-    "<footer>SUNRISE V2.0 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V2.1 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -1310,18 +1312,239 @@ function warehouse() {
     catalog()
   );
 }
+const groups = ["Phổ thông", "Chiến lược"];
+db.productGroups ??= db.p.map((_, i) => (i < 2 ? 1 : 0));
+rights.forEach((list) => list.splice(list.indexOf(1) + 1, 0, 14));
+const monthKey = today.slice(0, 7);
+function cropRange(s, y) {
+  const start = [11, 3, 7][s],
+    end = [2, 6, 10][s];
+  return [
+    y + "-" + String(start).padStart(2, "0") + "-01",
+    new Date(Date.UTC(y + (s === 0 ? 1 : 0), end, 0))
+      .toISOString()
+      .slice(0, 10),
+  ];
+}
+const currentMonth = +monthKey.slice(5),
+  currentYear = +monthKey.slice(0, 4);
+let productPeriod = 0,
+  groupFilter = 0,
+  chosenMonth = monthKey,
+  chosenYear = currentYear,
+  cropYear = currentYear - (currentMonth <= 2 ? 1 : 0),
+  cropIndex =
+    currentMonth >= 11 || currentMonth <= 2 ? 0 : currentMonth <= 6 ? 1 : 2,
+  windowDates = cropRange(cropIndex, cropYear);
+function changeCrop(i, y) {
+  cropIndex = i;
+  cropYear = y;
+  windowDates = cropRange(i, y);
+  go(14);
+}
+function soldProducts() {
+  const eligible = all.filter((o) => {
+    if (o.status !== 2 || o.returned) return false;
+    const d = dateInput(o.t);
+    return productPeriod === 0
+      ? d.startsWith(chosenMonth)
+      : productPeriod === 2
+        ? d.startsWith(String(chosenYear))
+        : d >= windowDates[0] && d <= windowDates[1];
+  });
+  return db.p
+    .map(([n], i) => {
+      let list = eligible.filter((o) => o.p === i);
+      return {
+        i,
+        n,
+        list,
+        units: sum(list, (o) => o.q),
+        value: sum(list, net),
+      };
+    })
+    .filter(
+      (x) =>
+        x.units && (!groupFilter || db.productGroups[x.i] === groupFilter - 1),
+    )
+    .sort((x, y) => y.units - x.units || y.value - x.value);
+}
+function productPage() {
+  const filters = ["Tháng", "Vụ", "Năm"]
+    .map((n, i) =>
+      btn(n, "productPeriod=" + i + ";go(14)", i === productPeriod ? "on" : ""),
+    )
+    .join("");
+  const years = Array.from(
+    new Set([
+      currentYear,
+      currentYear - 1,
+      cropYear,
+      ...db.o.map((o) => +dateInput(o.t).slice(0, 4)),
+      ...db.o.map((o) => +dateInput(o.t).slice(0, 4) - 1),
+    ]),
+  ).sort((a, b) => b - a);
+  const select = (label, values, selected, fn) =>
+    '<select aria-label="' +
+    label +
+    '" onchange="' +
+    fn +
+    '">' +
+    values
+      .map(
+        ([v, t]) =>
+          '<option value="' +
+          v +
+          '" ' +
+          (selected === v ? "selected" : "") +
+          ">" +
+          t +
+          "</option>",
+      )
+      .join("") +
+    "</select>";
+  const range =
+    productPeriod === 0
+      ? '<input aria-label="Tháng bán hàng" type=month value="' +
+        chosenMonth +
+        '" onchange="if(this.value)chosenMonth=this.value;go(14)">'
+      : productPeriod === 2
+        ? select(
+            "Năm",
+            years.map((y) => [y, y]),
+            chosenYear,
+            "chosenYear=+this.value;go(14)",
+          )
+        : select(
+            "Mùa vụ",
+            seasons.map((s, i) => [i, s]),
+            cropIndex,
+            "changeCrop(+this.value,cropYear)",
+          ) +
+          select(
+            "Năm bắt đầu",
+            years.map((y) => [y, cropIndex === 0 ? y + "–" + (y + 1) : y]),
+            cropYear,
+            "changeCrop(cropIndex,+this.value)",
+          ) +
+          windowDates
+            .map(
+              (d, i) =>
+                "<label>" +
+                (i ? "Đến ngày" : "Từ ngày") +
+                '<input type=date value="' +
+                d +
+                '" onchange="if(this.value)windowDates[' +
+                i +
+                ']=this.value;go(14)"></label>',
+            )
+            .join("");
+  const rows = soldProducts(),
+    top = rows.filter((x) => x.units === rows[0].units),
+    total = sum(rows, (x) => x.units);
+  const summary =
+    productPeriod === 1 && windowDates[0] > windowDates[1]
+      ? "<p class=alert>Ngày kết thúc phải từ ngày bắt đầu trở đi.</p>"
+      : !top.length
+        ? "<p class=alert>Chưa có sản phẩm đã giao trong phạm vi này. Thử đổi kỳ hoặc nhóm sản phẩm.</p>"
+        : "<div class=hero>" +
+          scene() +
+          "<small>" +
+          (top.length > 1 ? "ĐỒNG HẠNG NHẤT" : "BÁN CHẠY NHẤT") +
+          '</small><strong style="font-size:clamp(19px,2vw,28px)">' +
+          top.map((x) => esc(x.n)).join("<br>") +
+          "</strong><p>" +
+          fmt(top[0].units) +
+          " sản phẩm" +
+          (top.length > 1
+            ? " mỗi mã"
+            : " • " +
+              money(top[0].value) +
+              " • " +
+              groups[db.productGroups[top[0].i]]) +
+          "</p></div>" +
+          table(
+            "Hạng|Sản phẩm|Phân nhóm|Số lượng|Tỷ trọng|Doanh thu|Đơn đã giao",
+            rows.map((x) => [
+              pill(
+                "#" + (rows.findIndex((y) => y.units === x.units) + 1),
+                x.units === top[0].units ? "orange" : "",
+              ),
+              esc(x.n),
+              groupTag(x.i),
+              fmt(x.units),
+              '<progress max="' +
+                total +
+                '" value="' +
+                x.units +
+                '"></progress>' +
+                ((100 * x.units) / total).toFixed(1) +
+                "%",
+              money(x.value),
+              b(x.list.length + " đơn →", "productOrders(" + x.i + ")"),
+            ]),
+          );
+  return (
+    box(
+      "Sản phẩm bán chạy",
+      '<div class=item style="margin:14px 0">' +
+        range +
+        select(
+          "Nhóm sản phẩm",
+          ["Tất cả nhóm", ...groups].map((g, i) => [i, g]),
+          groupFilter,
+          "groupFilter=+this.value;go(14)",
+        ) +
+        "</div><p>Xếp theo số lượng trên đơn đã giao, tính theo ngày lập (giờ Việt Nam). Doanh thu sau chiết khấu bán hàng." +
+        (productPeriod === 1
+          ? " Lịch vụ mẫu, có thể đổi ngày cho lần xem này."
+          : "") +
+        "</p>" +
+        summary,
+      "<div class=item>" + filters + "</div>",
+    ) + catalog()
+  );
+}
+function productOrders(i) {
+  let row = soldProducts().find((x) => x.i === i);
+  if (row) panel(esc(row.n), orders(row.list));
+}
+function groupTag(i) {
+  return pill(
+    groups[db.productGroups[i]],
+    db.productGroups[i] ? "orange" : "blue",
+  );
+}
+function classify() {
+  if (R > 1) return;
+  let form = modal(
+    "Phân nhóm sản phẩm",
+    db.p.map(([n], i) => field(esc(n), "group" + i, groups)).join(""),
+    (d) => {
+      db.productGroups = db.p.map((_, i) => +d["group" + i]);
+      groupFilter = 0;
+    },
+  );
+  db.productGroups.forEach((v, i) => (form.elements["group" + i].value = v));
+}
 function catalog() {
   return box(
-    "Sản phẩm mẫu",
+    "Danh mục sản phẩm",
     table(
-      "Mặt hàng|Nhóm|Đơn giá|Mã",
-      db.p.map(([n, v, g], j) => [
-        n,
+      "Mặt hàng|Loại|Phân nhóm|Đơn giá|Mã",
+      db.p.map(([n, v, g], i) => [
+        esc(n),
         g,
+        groupTag(i),
         money(v),
-        b("QR", "qr(" + j + ",true)"),
+        b("QR", "qr(" + i + ",true)"),
       ]),
     ),
+    page === 14
+      ? R < 2
+        ? btn("Phân nhóm", "classify()", "primary")
+        : ""
+      : btn("Xem bán chạy →", "go(14)"),
   );
 }
 function stock(j) {
