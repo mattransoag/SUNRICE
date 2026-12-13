@@ -718,7 +718,7 @@ const roles = [
   pages = [
     "Tổng quan",
     "Đơn hàng",
-    "Hồ sơ đại lý",
+    "Đại lý demo",
     "Kho & sản phẩm",
     "Công nợ",
     "Khảo sát",
@@ -904,11 +904,11 @@ function login() {
   );
 }
 function enter(j) {
-  netTab=0;nf={};deskFilter=-1;R = j;catPick=[];catType=-1;catQuery="";catHidden=false;
+  if(vaultKey&&[4,6].includes(j))vaultLock();netTab=0;nf={};deskFilter=-1;R = j;catPick=[];catType=-1;catQuery="";catHidden=false;
   sessionStorage.setItem("sr-role", j);
   region = period = 0;
   pop.close();
-  go(location.hash==="#network"&&rights[j].includes(16)?16:location.hash==="#reports"&&j<2?15:rights[j][0]);
+  go((location.hash==="#network"||(!location.hash&&j<2))&&rights[j].includes(16)?16:location.hash==="#reports"&&j<2?15:rights[j][0]);
 }
 function go(i) {
   if (!rights[R].includes(i)) i = rights[R][0];
@@ -985,7 +985,10 @@ function go(i) {
     ([0, 1, 13].includes(i) && R <= 4
       ? btn(icon(25) + "Tạo đơn hàng", "order()", "primary")
       : "");
+  if(i===0&&rights[R].includes(16))actions+=btn("Đại lý chính","go(16)");
   if(R===2&&i===0)actions+=btn("＋ Thêm đại lý","dealer()");
+  if(i===15)actions+=pill(vaultKey?"Hộp thư nội bộ":"Hộp thư demo");
+  if(vaultKey)actions=btn("Khóa dữ liệu","vaultLock()")+actions;
   app.innerHTML =
     "<div class=row><h1>" +
     pages[i] +
@@ -1010,7 +1013,7 @@ function go(i) {
       productPage,
       desk,netPage,
     ][i]() +
-    "<footer>SUNRISE V3.1 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V3.2 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -1775,7 +1778,7 @@ function crm(filter = "") {
         ? btn("＋ Thêm đại lý", "dealer()", "primary")
         : "";
   return (
-    "<div id=dealerList>" +box("Dữ liệu Excel","<p>Danh sách nhập từ file được quản lý riêng với đại lý mẫu.</p>",btn("Đại lý Excel →","go(16)"))+
+    "<div id=dealerList>" +box("Đại lý chính","<p>Mở danh sách công ty bằng khóa riêng.</p>",btn("Đại lý chính →","go(16)"))+
     box(
       "Phân loại đại lý",
       tierControls() +
@@ -3013,7 +3016,7 @@ function resolveTicket(i) {
 function start() {
   let hash = location.hash.slice(1),
     j = +hash.split("-")[1];
-  if(hash==="network"){go(16);if(!sessionStorage.getItem("sr-role"))login()}else if(hash==="reports"){go(15);if(!sessionStorage.getItem("sr-role"))login()}else if(hash==="policies"){go(9)}else if(hash==="catalog"||hash.startsWith("catalog-")){go(14);if(originalProducts[j])showPack(j)}else if (hash === "survey") {
+  if(hash==="network"){if(!rights[R].includes(16))R=1;go(16);if(!sessionStorage.getItem("sr-role"))login()}else if(hash==="reports"){go(15);if(!sessionStorage.getItem("sr-role"))login()}else if(hash==="policies"){go(9)}else if(hash==="catalog"||hash.startsWith("catalog-")){go(14);if(originalProducts[j])showPack(j)}else if (hash === "survey") {
     if (rights[R].includes(5)) {
       go(5);
       recordSurvey(true);
@@ -3030,12 +3033,12 @@ function start() {
     go(3);
     panel(db.p[j][0],packFor(j,155)+ "<p>" + money(db.p[j][1]) + "</p>");
   } else {
-    go(rights[R][0]);
+    go(R<2?16:rights[R][0]);
     if (!sessionStorage.getItem("sr-role")) login();
   }
 }
 
-document.querySelector(".logo small").textContent="Phân phối • V3.1";
+document.querySelector(".logo small").textContent="Phân phối • V3.2";
 const books=['Thuốc trừ bệnh – ĐHST','Thuốc trừ sâu – rầy','Thuốc trừ cỏ – ốc','Quy trình chăm sóc cây lúa'],sizes=[[1812,1146],[1826,454],[1838,806],[2048,795]]
 const originalProducts=[
 [0,'VIL100 SUNRISE','1 L',62,133,126,294],
@@ -3253,7 +3256,7 @@ const docStates = [
   ],
   kinds = ["Ngày", "Tuần", "Tháng", "Quý", "Vụ", "Năm"];
 const deskKey = "sunrice.reports.v3",
-  deskRead = () => JSON.parse(localStorage.getItem(deskKey) || "[]");
+  deskRead = () => vaultKey?structuredClone(vaultDocs):JSON.parse(localStorage.getItem(deskKey) || "[]");
 let deskFilter = -1;
 function interval(kind, d) {
   let t = Date.parse(d),
@@ -3600,7 +3603,7 @@ function desk() {
   return (
     box(
       R ? "Hồ sơ trình Tổng Giám đốc" : "Hộp thư Tổng Giám đốc",
-      '<p style="margin:12px 0">Bản demo lưu trên trình duyệt này. Đổi vai trò để thử trình và duyệt. Không có chữ ký số.</p><div class=item>' +
+      '<p style="margin:12px 0">Hộp thư dữ liệu chính và hộp thư demo tách riêng. Chưa có chữ ký số.</p><div class=item>' +
         tabs +
         "</div>" +
         table(
@@ -3751,7 +3754,7 @@ function formDoc(t, id = 0) {
       docField("Kiến nghị Tổng Giám đốc", "request", x?.request) +
       field("Người lập", "writer", "text", x?.writer || "Giám đốc kinh doanh") +
       "<p>Lưu sẽ chốt số liệu hiện có và mở bản xem trước. Chỉ khi bấm Trình Tổng Giám đốc, hồ sơ mới vào hộp thư Tổng Giám đốc.</p><br>",
-    (d) => {
+    async (d) => {
       if (R !== 1) return false;
       let docs = deskRead(),
         prev = docs.find((r) => r.id === id);
@@ -3795,7 +3798,7 @@ function formDoc(t, id = 0) {
         id ? "Cập nhật số liệu" : "Lưu nháp",
         "",
       ]);
-      if (!storeDesk([rec, ...docs.filter((v) => v.id !== id)])) return false;
+      if (!await storeDesk([rec, ...docs.filter((v) => v.id !== id)])) return false;
       setTimeout(() => openDoc(num), 0);
       return "skip";
     },
@@ -3827,7 +3830,9 @@ function formDoc(t, id = 0) {
   f.elements.kind.onchange = f.elements.anchor.onchange = showDates;
   showDates();
 }
-function storeDesk(docs) {
+async function storeDesk(docs) {
+  if(vaultKey){if(!await commitVault(network,docs))return false;deskFilter=-1;go(15);return true}
+  if(docs.some(x=>x.network))return no("Mở dữ liệu đại lý trước khi lưu.");
   try {
     localStorage.setItem(deskKey, JSON.stringify(docs));
   } catch {
@@ -3958,7 +3963,7 @@ function openDoc(id) {
   pop.dataset.stamp = x.stamp;
   pop.style.width = "min(96vw,940px)";
 }
-function actDoc(id, k) {
+async function actDoc(id, k) {
   let docs = deskRead(),
     x = docs.find((v) => v.id === id);
   if (!x || String(x.stamp) !== pop.dataset.stamp)
@@ -3986,7 +3991,7 @@ function actDoc(id, k) {
     k === 1 ? "Trình duyệt" : docStates[k],
     comment,
   ]);
-  if (storeDesk(docs)) openDoc(id);
+  if (await storeDesk(docs)) openDoc(id);
 }
 
 let loadingPDF;
@@ -4236,7 +4241,154 @@ License: bitstream-vera
 
 
 */
-const netKey = "sunrise.import.network31",
+const vaultStorage = "sunrise.master.2026.v1",
+  utf8 = new TextEncoder();
+let vaultKey = null,
+  vaultDocs = [],
+  vaultRevision = null,
+  vaultBusy = false,
+  vaultTimer;
+const decode64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+function vaultLock() {
+  clearTimeout(vaultTimer);
+  vaultKey = null;
+  vaultDocs = [];
+  network = null;
+  staged = null;
+  nf = {};
+  netTab = 0;
+  deskFilter = -1;
+  vaultRevision = null;
+  pop.close();
+  pop.replaceChildren();
+  note.textContent = "";
+  go(16);
+}
+function resetTimeout() {
+  if (vaultKey) {
+    clearTimeout(vaultTimer);
+    vaultTimer = setTimeout(vaultLock, 15 * 60 * 1000);
+  }
+}
+for (const event of ["pointerdown", "keydown", "touchstart"])
+  document.addEventListener(event, resetTimeout, { passive: true });
+window.addEventListener("pagehide", () => {
+  if (vaultKey) vaultLock();
+});
+function vaultForm() {
+ const init=!localStorage.getItem(vaultStorage)
+ if(init&&R!==1)return box("Đại lý chính","<p>Chưa có dữ liệu trên trình duyệt này. Chọn GĐ kinh doanh để nhập file Excel lần đầu.</p>",btn("Chọn vai trò","login()"))
+  return box(
+    "Dữ liệu đại lý SUNRISE • 2026",
+    '<div style="max-width:550px;margin:24px auto"><h2>Mở danh sách chính</h2><p>'+(init?'Chọn file Excel phân loại đại lý (.xlsx) và tệp khóa riêng. Dữ liệu chỉ lưu trên máy này.</p><label>Danh sách Excel<input type=file id=firstExcel accept=".xlsx"></label>':'Chọn tệp khóa đã dùng khi nhập danh sách trên trình duyệt này.</p>')+'<label>Tệp khóa .txt<input type=file accept=".txt,text/plain" id=keyFile></label><label>Hoặc dán mã mở khóa<input type=password id=keyText autocomplete=off maxlength=64></label>' +
+      btn(init?"Nhập và mã hóa":"Mở dữ liệu", "unlockVault()", "primary") +
+      '<p role=status id=keyStatus style="margin:12px 0;color:#ac481d"></p><small>Tự khóa khi tải lại trang hoặc sau 15 phút không thao tác. Không dùng trên thiết bị công cộng.</small></div>',
+  );
+}
+async function unseal(raw, key, scope) {
+  let bytes = decode64(raw);
+  const message = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: bytes.slice(0, 12),
+      additionalData: utf8.encode("SUNRISE/2026/" + scope),
+    },
+    key,
+    bytes.slice(12),
+  );
+  return JSON.parse(new TextDecoder().decode(message));
+}
+async function unlockVault() {
+  const status = $("keyStatus");
+  if (!status || vaultBusy || ![0, 1, 2, 3, 5].includes(R)) return;
+  vaultBusy = true;
+  try {
+    const f = $("keyFile").files[0];
+    if (f && f.size > 256) throw Error();
+    const code = (f ? await f.text() : $("keyText").value).trim();
+    $("keyFile").value = "";
+    $("keyText").value = "";
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw Error();
+    status.textContent = "Đang mở dữ liệu…";
+    const key = await crypto.subtle.importKey(
+      "raw",
+      decode64(code.replaceAll("-", "+").replaceAll("_", "/")),
+      "AES-GCM",
+      false,
+      ["decrypt", "encrypt"],
+    );
+    const local = localStorage.getItem(vaultStorage);
+    let data,
+      docs = [];
+    if (local) {
+      const saved = await unseal(local, key, "local");
+      data = saved.data;
+      docs = saved.docs;
+    } else {
+      const xls=$("firstExcel")?.files[0]
+      if(R!==1||!xls||xls.size>5e6){status.textContent="Chọn file Excel .xlsx tối đa 5 MB.";return}
+      data=readNetwork(new Uint8Array(await xls.arrayBuffer()),yearNow)
+      if(!status.isConnected||!confirm("Nhập "+data.rows.length+" hồ sơ làm danh sách chính trên trình duyệt này?"))return
+    }
+    if (!status.isConnected) return;
+    vaultKey = key;
+    vaultRevision = local;
+    network = data;
+    vaultDocs = docs;
+    if(!local){
+      vaultBusy=false
+      if(!await commitVault(data,docs)){vaultLock();return}
+    }
+    netTab = 0;
+    nf = {};
+    resetTimeout();
+    go(16);
+  } catch {
+    status.textContent =
+      "Không mở được dữ liệu. Kiểm tra tệp khóa SUNRISE và định dạng Excel lần đầu.";
+  } finally {
+    vaultBusy = false;
+  }
+}
+async function commitVault(data, docs) {
+  if (!vaultKey || vaultBusy) return false;
+  vaultBusy = true;
+  const key = vaultKey;
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12)),
+      cipher = new Uint8Array(
+        await crypto.subtle.encrypt(
+          {
+            name: "AES-GCM",
+            iv,
+            additionalData: utf8.encode("SUNRISE/2026/local"),
+          },
+          key,
+          utf8.encode(JSON.stringify({ data, docs })),
+        ),
+      );
+    if (key !== vaultKey) return false;
+    if (localStorage.getItem(vaultStorage) !== vaultRevision)
+      return no(
+        "Dữ liệu đã đổi trong cửa sổ khác. Mở lại trước khi chỉnh sửa.",
+      );
+    let text = String.fromCharCode(...iv);
+    for (let i = 0; i < cipher.length; i += 16384)
+      text += String.fromCharCode(...cipher.subarray(i, i + 16384));
+    let value = btoa(text);
+    localStorage.setItem(vaultStorage, value);
+    vaultRevision = value;
+    network = data;
+    vaultDocs = docs;
+    return true;
+  } catch {
+    return no("Không thể lưu bản mã hóa. Kiểm tra dung lượng trình duyệt.");
+  } finally {
+    vaultBusy = false;
+  }
+}
+
+const 
   payNames = ["Chưa đánh giá", "Tốt", "Trung bình", "Kém"],
   riskNames = ["Chưa đánh giá", "Thấp", "Trung bình", "Cao"],
   reasonNames = [
@@ -4250,7 +4402,7 @@ const netKey = "sunrise.import.network31",
     "Nguy cơ ngừng hợp tác",
     "Chậm thanh toán",
   ];
-let network = JSON.parse(localStorage.getItem(netKey) || "null"),
+let network = null,
   staged = null,
   nf = {},
   netTab = 0;
@@ -4438,16 +4590,8 @@ async function netPreview() {
       "Không đọc được danh sách. Kiểm tra mẫu, tiêu đề và dung lượng tối đa 5 MB.";
   }
 }
-function persistNet(d) {
-  try {
-    localStorage.setItem(netKey, JSON.stringify(d));
-    network = d;
-    return true;
-  } catch {
-    return no("Không đủ bộ nhớ. Chưa lưu thay đổi.");
-  }
-}
-function netCommit() {
+async function persistNet(d){return commitVault(d,vaultDocs)}
+async function netCommit() {
   if (R !== 1 || !staged) return;
   const y = pop.querySelector("[name=y]");
   if (!y.reportValidity()) return;
@@ -4459,7 +4603,7 @@ function netCommit() {
   )
     return;
   staged.y = +y.value;
-  if (persistNet(staged)) {
+  if (await persistNet(staged)) {
     staged = null;
     nf = {};
     netTab = 0;
@@ -4536,17 +4680,12 @@ function netSelect(k, label, arr) {
 function netPage() {
   const manager = R === 1,
     buttons = manager ? btn("Nhập Excel", "netImport()", "primary") : "";
-  if (!network)
-    return box(
-      "Danh sách đại lý từ Excel",
-      "<p>Chọn vai trò GĐ kinh doanh để nhập file .xlsx nhiều trang tính. Dữ liệu lưu riêng tại trình duyệt. Không dùng trên máy công cộng.</p>",
-      buttons,
-    );
+  if(!vaultKey||!network)return vaultForm()
   let reps = [...new Set(network.rows.map((x) => x.rep))];
   if (R === 3 && !nf.rep) nf.rep = reps[0];
   return box(
     "Mạng lưới đại lý • " + network.y,
-    "<p>Hồ sơ Excel tách riêng dữ liệu giao dịch demo. Phân quyền mô phỏng. " +
+    "<p>Dữ liệu chính đã mở. Thay đổi chỉ lưu mã hóa tại trình duyệt này. Giao dịch demo được quản lý riêng. Phân quyền mô phỏng. " +
       (R === 2
         ? "Chỉ hiện đại lý đã được gán An Giang."
         : R === 3
@@ -4779,7 +4918,7 @@ function netDetail(i) {
         x.log.map((v) => [dateAt(v.t), roles[v.role], v.grade]),
       ),
     edit || fin
-      ? (d) => {
+      ? async (d) => {
           let next = structuredClone(network),
             v = next.rows[i];
           if (fin) {
@@ -4806,7 +4945,7 @@ function netDetail(i) {
             role: R,
             grade: netGrade(x) + " → " + netGrade(v),
           });
-          if (!persistNet(next)) return false;
+          if (!await persistNet(next)) return false;
           go(16);
           return "skip";
         }
@@ -5053,7 +5192,7 @@ function netReport(old = null) {
       ) +
       docField("Nhận xét", "comment", old?.comment) +
       docField("Kiến nghị", "request", old?.request),
-    (d) => {
+    async (d) => {
       let docs = deskRead(),
         id = old?.id || Math.max(0, ...docs.map((v) => v.id)) + 1,
         time = Date.now();
@@ -5079,25 +5218,25 @@ function netReport(old = null) {
         ],
         data,
       };
-      if (!storeDesk([rec, ...docs.filter((v) => v.id !== id)])) return false;
+      if (!await storeDesk([rec, ...docs.filter((v) => v.id !== id)])) return false;
       setTimeout(() => openDoc(id), 0);
       return "skip";
     },
     "Lưu và xem PDF",
   );
 }
-pages.push("Đại lý Excel");
+pages.push("Đại lý chính");
 for (let k of [0, 1, 2, 3, 5])
-  rights[k].splice(rights[k].indexOf(2) + 1, 0, 16);
+  rights[k].splice(1, 0, 16);
 function assignNetZone(){
  if(R!==1)return
  let list=netTab===3?network.rows:netFiltered()
  if(!list.length)return no('Chưa có hồ sơ phù hợp.')
- modal('Gán vùng phụ trách','<p>Thay đổi vùng cho toàn bộ '+list.length+' hồ sơ đang chọn. Lọc theo nhân viên hoặc địa bàn trước khi gán.</p>'+field('Vùng kinh doanh','z',regions),d=>{
+ modal('Gán vùng phụ trách','<p>Thay đổi vùng cho toàn bộ '+list.length+' hồ sơ đang chọn. Lọc theo nhân viên hoặc địa bàn trước khi gán.</p>'+field('Vùng kinh doanh','z',regions),async d=>{
  if(!confirm('Gán '+list.length+' hồ sơ cho '+regions[d.z]+'?'))return false
  let next=structuredClone(network)
  for(let row of list)next.rows[row.id].zone=regions[d.z]
- if(!persistNet(next))return false
+ if(!await persistNet(next))return false
  nf={};go(16);return 'skip'
  },'Gán vùng')
 }
