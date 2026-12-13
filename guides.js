@@ -55,9 +55,9 @@
     );
   }
   function version() {
-    document.querySelector(".logo small").textContent = "Phân phối • V3.4";
+    document.querySelector(".logo small").textContent = "Phân phối • V3.5";
     const f = app.querySelector("footer");
-    if (f) f.textContent = f.textContent.replace(/V3\.[23]/, "V3.4");
+    if (f) f.textContent = f.textContent.replace(/V3\.[23]/, "V3.5");
   }
   go = function (i) {
     clearImage();
@@ -171,7 +171,7 @@
       "Tra cứu theo nhóm",
       "<p>" +
         session.books.length +
-        " nhóm · " +
+        " tài liệu · 4 nhóm · " +
         sum(session.books, (b) => b[1].length) +
         ' trang · Bản đọc tĩnh từ tài liệu công ty. Đối chiếu nhãn hiện hành trước khi tư vấn.</p><input type=search style="width:100%" id=gFind placeholder="Tìm tên sản phẩm, hoạt chất, nhóm…" value="' +
         esc(session.query) +
@@ -183,11 +183,14 @@
     if (!allowed()) return;
     session.query = $("gFind").value;
     const q = keyText(session.query);
-    $("gHits").innerHTML =
-      session.books
-        .map(([name, ps], i) => {
-          const all = !q || keyText(name).includes(q);
-          const hits = ps
+    const sections=[[5,2,1],[4,6],[3],[7],[0]]
+    $("gHits").style.display='block'
+    $("gHits").innerHTML=sections.map((ids,k)=>{
+      const title=families[k]||'Bảng tra cứu chung'
+      const cards=ids.map(i=>{
+          const [name,ps]=session.books[i]
+          const all=!q||keyText(name).includes(q)||keyText(title).includes(q)
+           const hits = ps
             .map((p, j) => (all || keyText(p[2]).includes(q) ? j : -1))
             .filter((j) => j >= 0);
           if (!hits.length) return "";
@@ -197,7 +200,7 @@
             " · " +
             ps.length +
             " trang</small><h3>" +
-            esc(name) +
+            (i===1?"Tài liệu bổ sung · ":"")+esc(name) +
             "</h3>" +
             (all
               ? btn("Mở tài liệu →", "guideUI.read(" + i + ",0)", "primary")
@@ -212,7 +215,9 @@
             "</div>"
           );
         })
-        .join("") || "<p>Không tìm thấy trang phù hợp.</p>";
+        .join("")
+        return cards?'<h3 style="margin:20px 0 10px;color:#075442;font-size:15px;line-height:1.5">'+title+'</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px">'+cards+'</div>':''
+      }).join("")||"<p>Không tìm thấy trang phù hợp.</p>";
   }
   async function read(i, j) {
     if (!allowed()) return;
@@ -223,7 +228,7 @@
       [start, size, txt] = ps[j],
       { src, key, offset } = session;
     $("guideMain").innerHTML = box(
-      esc(name),
+      (i?families[[0,0,0,2,1,0,1,3][i]]+" · ":"")+esc(name),
       "<div class=item>" +
         btn("← Thư viện", "guideUI.list()") +
         (j ? btn("Trước", "guideUI.read(" + i + "," + (j - 1) + ")") : "") +

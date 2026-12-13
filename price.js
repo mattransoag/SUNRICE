@@ -10,11 +10,17 @@ function priceInfo(b) {
     "</p>"
   );
 }
+function priceFamily(n){
+ const name=foldText(n).replace(/\s*\(.*$/,'').trim()
+ const i=db.items.findIndex(t=>foldText(t.n).trim()===name)
+ const k=i>=0?categoryOf(db.items[i],i):[/^(oc850|chao lua)\b/,/^(tia chop|aba |3\.6 |sunrise-dan)/,/^hexa /,/^paclo /].findIndex(re=>re.test(name))
+ return k<0?'':'<br><small style="display:block;max-width:280px;white-space:normal">'+families[k]+'</small>'
+}
 function priceGrid(b, edit = false) {
   return table(
     "Sản phẩm · Quy cách|" + (edit ? "Thùng|" : "") + "1T|5T|10T|20T",
     b.rows.map(([n, u, k, ...vs], i) => [
-      "<b>" + esc(n) + "</b><br>" + esc(u) + " × " + k,
+      "<b>" + esc(n) + "</b><br>" + esc(u) + " × " + k + priceFamily(n),
       ...(edit
         ? [
             '<input aria-label="' +
