@@ -207,24 +207,31 @@ const pick = () =>
     A.map((j) => db.a[j].n),
   );
 function dealer() {
-  modal(
-    "Thêm đại lý",
-    field("Tên đại lý", "n") +
-      (R === 2 ? "" : field("Vùng", "r", regions)) +
-      field("Tên đăng nhập", "u") +
-      field("Họ tên", "h") +
-      field("Điện thoại", "s", "tel"),
-    (d) => {
-      if (
-        db.a.some((a) => a.u.trim().toLowerCase() === d.u.trim().toLowerCase())
-      ) {
-        alert("Tên đăng nhập đã tồn tại");
-        return false;
-      }
-      region = 0;
-      db.a.push({ ...d, r: +(d.r || 0), k: db.p.map(()=>0) });
-    },
-  );
+  if (![0,1,2].includes(R)) return;
+  const regional=R===2;
+  const normalize=s=>s.normalize("NFC").trim().replace(/\s+/g," ").toLocaleLowerCase("vi");
+  let serial=db.a.length+1;
+  const used=v=>db.a.some(a=>normalize(a.u)===normalize(v));
+  while(used("daily"+String(serial).padStart(2,"0")))serial++;
+  const automatic="daily"+String(serial).padStart(2,"0");
+  const form=modal("Thêm đại lý",
+    (regional?'<p>Vùng phụ trách • <b>'+esc(regions[0])+'</b></p>':'')+
+    field("Tên đại lý","n")+
+    (regional?'<p>Chỉ cần nhập tên. Mã đề xuất <b>'+automatic+'</b></p>':field("Vùng","r",regions))+
+    field(regional?"Mã đại lý (tự tạo nếu để trống)":"Tên đăng nhập","u")+
+    field(regional?"Người liên hệ (tùy chọn)":"Họ tên","h")+
+    field(regional?"Điện thoại (tùy chọn)":"Điện thoại","s","tel"),
+    d=>{
+      if(![0,1,2].includes(R))return false;
+      const n=d.n.trim().replace(/\s+/g," "),r=R===2?0:+d.r,u=d.u.trim()||(regional?automatic:"");
+      if(!n||!u)return no("Vui lòng nhập đầy đủ thông tin bắt buộc.");
+      if(used(u))return no("Mã đại lý đã tồn tại.");
+      if(regional&&db.a.some(a=>a.r===r&&normalize(a.n)===normalize(n)))return no("Tên đại lý đã có trong vùng. Vui lòng kiểm tra lại.");
+      region=0;
+      db.a.push({n,r,u,h:d.h.trim(),s:d.s.trim(),k:db.p.map(()=>0)});
+      if(regional)page=2;
+    },"Lưu đại lý");
+  if(regional)for(const key of ["u","h","s"])form.elements[key].required=false;
 }
 function report(s) {
   modal(
@@ -978,6 +985,7 @@ function go(i) {
     ([0, 1, 13].includes(i) && R <= 4
       ? btn(icon(25) + "Tạo đơn hàng", "order()", "primary")
       : "");
+  if(R===2&&i===0)actions+=btn("＋ Thêm đại lý","dealer()");
   app.innerHTML =
     "<div class=row><h1>" +
     pages[i] +
@@ -1001,7 +1009,7 @@ function go(i) {
       portal,
       productPage,
     ][i]() +
-    "<footer>SUNRISE V2.5 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V2.5.1 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -3026,7 +3034,7 @@ function start() {
   }
 }
 
-document.querySelector(".logo small").textContent="Phân phối • V2.5";
+document.querySelector(".logo small").textContent="Phân phối • V2.5.1";
 const books=['Thuốc trừ bệnh – ĐHST','Thuốc trừ sâu – rầy','Thuốc trừ cỏ – ốc','Quy trình chăm sóc cây lúa'],sizes=[[1812,1146],[1826,454],[1838,806],[2048,795]]
 const originalProducts=[
 [0,'VIL100 SUNRISE','1 L',62,133,126,294],
