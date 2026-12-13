@@ -1,4 +1,4 @@
-const key = "sunrice-demo-3.2.0";
+const key = "sunrice-demo-3.3.0";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
@@ -8,6 +8,7 @@ self.addEventListener("install", (e) =>
           "./",
           "./index.html",
           "./v2.js",
+          "./price.js",
           "./pdf-engine.js",
           "./catalog/page0.webp",
           "./catalog/page1.webp",
