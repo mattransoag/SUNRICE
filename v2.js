@@ -620,7 +620,7 @@ function go(i) {
       portal,
       productPage,
     ][i]() +
-    "<footer>SUNRISE V2.1 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V2.2 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -1149,37 +1149,109 @@ function recent(j) {
     (x) => x.a === j && x.end && Date.now() - x.end < 30 * day,
   );
 }
-function crm() {
-  return box(
-    "Mạng lưới • " + A.length + " đại lý",
-    table(
-      "Đại lý|Vùng|Nhân viên|Xếp hạng|Doanh thu|Dư nợ|Chăm sóc",
-      rank.map((j) => [
-        b(nameOf(j), "profile(" + j + ")"),
-        regions[db.a[j].r],
-        staff[agent(j)],
-        late.some((o) => o.a === j)
-          ? pill("Cảnh báo", "red")
-          : sales(j) >= 5e7
-            ? "Kim cương"
-            : sales(j) >= 3e7
-              ? "Vàng"
-              : sales(j) >= 1e7
-                ? "Bạc"
-                : "Đồng",
-        money(sales(j)),
-        money(out(j)),
-        recent(j) ? "Đã ghé" : pill("Cần ghé", "orange"),
-      ]),
-    ),
-    R < 3 ? btn("＋ Thêm đại lý", "dealer()", "primary") : "",
+const tierNames = ["VIP", "A", "B", "C", "D"];
+function dealerTier(v) {
+  if (v > 500e6) return "VIP";
+  if (v > 100e6 && v < 500e6) return "A";
+  if (v > 50e6 && v < 100e6) return "B";
+  if (v > 10e6 && v < 50e6) return "C";
+  return "D";
+}
+function dealerVolume(j) {
+  return sum(
+    receipts.filter((o) => o.a === j && !o.returned),
+    gross,
   );
+}
+function tierBadge(t) {
+  return pill(
+    t === "VIP" ? t : "Loại " + t,
+    t === "VIP" ? "orange" : t === "A" ? "" : "blue",
+  );
+}
+function tierSummary(j) {
+  let v = dealerVolume(j);
+  return (
+    '<div class="row chip">' +
+    tierBadge(dealerTier(v)) +
+    "<b>" +
+    money(v) +
+    "</b><small>Doanh số trước chiết khấu • " +
+    getDays() +
+    " ngày • đơn đã giao theo ngày lập</small></div>"
+  );
+}
+function tierRules() {
+  panel(
+    "Quy tắc phân loại",
+    table("Loại|Doanh số trong kỳ (triệu đồng)", [
+      ["VIP", "Trên 500"],
+      ["A", "Trên 100 và dưới 500"],
+      ["B", "Trên 50 và dưới 100"],
+      ["C", "Trên 10 và dưới 50"],
+      ["D", "Từ 10 trở xuống hoặc đúng 50, 100, 500"],
+    ]) +
+      "<p>Tính theo giá trước chiết khấu của đơn đã giao, theo ngày lập. Loại trừ đơn hủy, trả lại. Nợ quá hạn được cảnh báo riêng.</p>",
+  );
+}
+function crm(filter = "") {
+  let rows = A.map((j) => {
+    let v = dealerVolume(j);
+    return { j, v, t: dealerTier(v) };
+  }).sort((a, b) => b.v - a.v);
+  let tabs = ["", ...tierNames]
+    .map((t) =>
+      btn(
+        (t || "Tất cả") + " · " + rows.filter((x) => !t || x.t === t).length,
+        "showTier('" + t + "')",
+        filter === t ? "on" : "",
+      ),
+    )
+    .join("");
+  return (
+    '<div id="dealerList">' +
+    box(
+      "Phân loại đại lý",
+      '<div class=item style="margin:14px 0">' +
+        tabs +
+        "</div><p>Doanh số trước chiết khấu • Đơn đã giao theo ngày lập trong " +
+        getDays() +
+        " ngày qua.</p>" +
+        table(
+          "Đại lý|Phân loại|Doanh số|Doanh thu|Vùng|Nhân viên|Dư nợ|Chăm sóc",
+          rows
+            .filter((x) => !filter || x.t === filter)
+            .map(({ j, v, t }) => [
+              b(nameOf(j), "profile(" + j + ")"),
+              tierBadge(t),
+              money(v),
+              money(sales(j)),
+              regions[db.a[j].r],
+              staff[agent(j)],
+              money(out(j)) +
+                (late.some((o) => o.a === j)
+                  ? "<br>" + pill("Quá hạn", "red")
+                  : ""),
+              recent(j) ? "Đã ghé" : pill("Cần ghé", "orange"),
+            ]),
+        ),
+      "<div class=item>" +
+        b("Xem quy tắc", "tierRules()") +
+        (R < 3 ? btn("＋ Thêm đại lý", "dealer()", "primary") : "") +
+        "</div>",
+    ) +
+    "</div>"
+  );
+}
+function showTier(t) {
+  $("dealerList").outerHTML = crm(t);
 }
 function profile(j) {
   let a = db.a[j];
   panel(
     nameOf(j),
-    "<p>" +
+    tierSummary(j) +
+      "<p>" +
       [a.h, a.s, a.u, a.addr || regions[a.r]].map(esc).join(" • ") +
       "</p>" +
       photo(a) +
@@ -2095,7 +2167,8 @@ function portal() {
     (R === 4
       ? box(
           nameOf(target),
-          "<p>Đông Xuân giảm 5% • " +
+          tierSummary(target) +
+            "<p>Đông Xuân giảm 5% • " +
             Math.floor(sales(target) / 1e6) +
             " điểm trong kỳ</p><h2>Dư nợ " +
             money(out(target)) +
