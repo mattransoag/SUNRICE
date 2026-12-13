@@ -176,6 +176,7 @@ function field(l, n, t = "text", v = "", min = 0, max = 999999) {
   );
 }
 function modal(title, html, fn, txt = "Lưu") {
+  pop.style.width="";
   pop.innerHTML =
     "<div class=row><h2>" +
     title +
@@ -221,7 +222,7 @@ function dealer() {
         return false;
       }
       region = 0;
-      db.a.push({ ...d, r: +(d.r || 0), k: [0, 0, 0, 0] });
+      db.a.push({ ...d, r: +(d.r || 0), k: db.p.map(()=>0) });
     },
   );
 }
@@ -517,7 +518,7 @@ function login() {
   );
 }
 function enter(j) {
-  R = j;
+  R = j;catPick=[];catType=-1;catQuery="";catHidden=false;
   sessionStorage.setItem("sr-role", j);
   region = period = 0;
   pop.close();
@@ -621,7 +622,7 @@ function go(i) {
       portal,
       productPage,
     ][i]() +
-    "<footer>SUNRISE V2.3 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V2.4 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -787,7 +788,7 @@ function dashboard() {
     '<div class=bar tabindex=0 role=button onkeydown="if(event.key===\'Enter\')this.click()" onclick="sliceChart(this)">',
   );
   return (
-    hero +
+    hero + galleryLink()+
     "<div class=grid>" +
     cards.join("") +
     "</div><div class=pair>" +
@@ -906,14 +907,14 @@ function order(j) {
     },
     "Gửi đơn",
   );
-  if (j !== undefined) f.p.value = j;
+  Array.from(f.p.options).forEach((o,k)=>o.disabled=hiddenSku(k));if(j!==undefined)f.p.value=j;
   f.oninput = () => {
     let a = A[f.a.value],
       p = +f.p.value,
       v = db.p[p][1] * f.q.value * (1 - f.m.value * 0.05),
       q = available(db.a[a].r, p);
     $("estimate").innerHTML =
-      "Thành tiền <b>" +
+      packFor(p,90)+"Thành tiền <b>" +
       money(v) +
       "</b><br>Tồn khả dụng tại vùng • " +
       q +
@@ -1753,7 +1754,7 @@ function warehouse() {
             "Kho|Sản phẩm|Số lô|Sản xuất|Hết hạn|Tồn|",
             lots().map((l) => [
               regions[l.j],
-              db.p[l.k][0],
+              packFor(l.k)+esc(db.p[l.k][0]),
               esc(l.n),
               l.made,
               pill(
@@ -1784,7 +1785,7 @@ function warehouse() {
     box(
       "Kiểm kê đại lý",
       table(
-        "Đại lý|SR-01|SR-02|SR-03|SR-04|",
+        "Đại lý|"+db.p.map(p=>p[0].split(" • ")[0]).join("|")+"|",
         A.map((j) => [
           nameOf(j),
           ...db.a[j].k,
@@ -1792,7 +1793,7 @@ function warehouse() {
         ]),
       ),
     ) +
-    catalog()
+    galleryLink()+catalog()
   );
 }
 const groups = ["Phổ thông", "Chiến lược"];
@@ -1968,7 +1969,7 @@ function productPage() {
             ]),
           );
   return (
-    box(
+    gallery()+'<div id="ranking" style="scroll-margin-top:90px"></div>'+box(
       "Sản phẩm bán chạy",
       '<div class=item style="margin:14px 0">' +
         range +
@@ -2004,7 +2005,7 @@ function classify() {
     "Phân nhóm sản phẩm",
     db.p.map(([n], i) => field(esc(n), "group" + i, groups)).join(""),
     (d) => {
-      db.productGroups = db.p.map((_, i) => +d["group" + i]);
+      db.productGroups = db.p.map((_, i) => +d["group" + i]);db.items.forEach(t=>{if(t.sku!=null)t.group=db.productGroups[t.sku]})
       groupFilter = 0;
     },
   );
@@ -2012,11 +2013,11 @@ function classify() {
 }
 function catalog() {
   return box(
-    "Danh mục sản phẩm",
+    "Mã bán và đơn giá demo",
     table(
       "Mặt hàng|Loại|Phân nhóm|Đơn giá|Mã",
       db.p.map(([n, v, g], i) => [
-        esc(n),
+        packFor(i)+esc(n),
         g,
         groupTag(i),
         money(v),
@@ -2354,7 +2355,7 @@ function weather() {
 function crops() {
   let a = db.crops.filter((x) => visibleRegion(x.r));
   return (
-    box(
+    box("Tài liệu cây lúa",'<button style="width:100%;padding:0;overflow:hidden;margin-top:12px" onclick="artPanel(3)"><img alt="Xem quy trình chăm sóc cây lúa" style="width:100%" src="./catalog/page3.webp"></button>',b("Xem lớn","artPanel(3)"))+box(
       "Kế hoạch theo mùa vụ",
       table(
         "Vùng|Vụ|Cây trồng|Diện tích|Sản phẩm|Phân bổ|Giá niêm yết dự kiến",
@@ -2586,15 +2587,15 @@ function portal() {
             "</h2>" +
             b("Xem chi tiết công nợ →", "go(4)"),
         ) +
-        box(
+        galleryLink()+box(
           "Đặt hàng",
           table(
             "Sản phẩm|Giá|Tồn tại đại lý|",
             db.p.map(([n, v], j) => [
-              n,
+              packFor(j)+esc(n),
               money(v),
               db.a[target].k[j],
-              btn("Đặt hàng", "order(" + j + ")"),
+              hiddenSku(j)?"Tạm ngừng":btn("Đặt hàng", "order(" + j + ")"),
             ]),
           ),
         ) +
@@ -2638,7 +2639,7 @@ function resolveTicket(i) {
 function start() {
   let hash = location.hash.slice(1),
     j = +hash.split("-")[1];
-  if (hash === "survey") {
+  if(hash==="catalog"||hash.startsWith("catalog-")){go(14);if(originalProducts[j])showPack(j)}else if (hash === "survey") {
     if (rights[R].includes(5)) {
       go(5);
       recordSurvey(true);
@@ -2653,12 +2654,118 @@ function start() {
     else panel("Ngoài tuyến", "<p>Vui lòng kiểm tra tuyến được giao.</p>");
   } else if (hash.startsWith("product-") && db.p[j]) {
     go(3);
-    panel(db.p[j][0], "<p>" + money(db.p[j][1]) + "</p>");
+    panel(db.p[j][0],packFor(j,155)+ "<p>" + money(db.p[j][1]) + "</p>");
   } else {
     go(rights[R][0]);
     if (!sessionStorage.getItem("sr-role")) login();
   }
 }
+
+document.querySelector(".logo small").textContent="Phân phối • V2.4";
+const books=['Thuốc trừ bệnh – ĐHST','Thuốc trừ sâu – rầy','Thuốc trừ cỏ – ốc','Quy trình chăm sóc cây lúa'],sizes=[[1812,1146],[1826,454],[1838,806],[2048,795]]
+const originalProducts=[
+[0,'VIL100 SUNRISE','1 L',62,133,126,294],
+[0,'HEXA SUNRISE 50','1 L',488,135,98,292],
+[0,'HEXA SUNRISE 110','1 L',588,135,99,292],
+[0,'SUPER VIL','1 L',937,135,99,292],
+[0,'SUNRISE VIL50','1 L',1037,135,104,292],
+[0,'Đạo ôn sữa SUNRISE','240 ml',1400,135,131,292],
+[0,'Vua Đạo Ôn','33 g',42,487,198,281],
+[0,'SUNRISE Extra','250 ml',492,480,145,295],
+[0,'SUNRISE Aproash','250 ml',943,480,139,295],
+[0,'HEPL480 SUNRISE','240 ml',1404,480,123,295],
+[0,'Đạo Ôn – Khuẩn','20 g',42,835,198,281],
+[0,'FENO-SUNRISE','240 ml',502,828,122,294],
+[0,'Siêu Đa Năng','100 ml',940,828,145,294],
+[0,'Tre Rừng SUNRISE','250 ml',1394,828,139,294],
+[1,'Sạch Sâu Bọ Trĩ','50 g',59,132,189,281],
+[1,'RAM800 SUNRISE','30 g',512,131,183,282],
+[1,'PERAN SUNRISE','450 ml',968,125,121,295],
+[1,'CHECKSAU SUNRISE','450 ml',1420,125,125,295],
+[2,'Cháy Khô','900 ml',70,103,145,297],
+[2,'GLUFEN – SUNRISE','1 L',510,103,141,297],
+[2,'Cháy Cỏ Thế Hệ Mới','900 ml',966,103,133,297],
+[2,'GLU SUNRISE','900 ml',1417,103,134,297],
+[2,'Cỏ Kháng','240 ml',73,454,139,295],
+[2,'Siêu Diệt Cỏ','450 ml',508,454,146,295],
+[2,'Sạch Cỏ SUNRISE','250 ml',964,454,137,295],
+[2,'Thần Sấm SUNRISE','450 ml',1418,454,131,295]
+]
+db.items??=originalProducts.map(([c,n,size])=>({c,n,size,group:-1}))
+const catCode=i=>'CAT-'+String(i+1).padStart(2,'0'),sheetUrl=c=>'./catalog/page'+c+'.webp'
+let catType=-1,catQuery='',catPick=[],catView=[],catHidden=false
+function pack(i,h=145){
+ const item=db.items[i]
+ if(!item)return ''
+ if(item.img)return `<img alt="${esc(item.n)}" style="object-fit:contain;height:${h}px;width:100%;margin:auto" src="${item.img}">`
+ let [c,,,x,y,w,l]=originalProducts[i], [W,H]=sizes[c]
+ return `<div style="margin:auto;height:${h}px;max-width:100%;display:grid;place-items:center"><div role=img aria-label="${esc(item.n)}" style="width:${Math.round(h*w/l)}px;max-width:100%;aspect-ratio:${w}/${l};background:url('${sheetUrl(c)}') ${100*x/(W-w)}% ${100*y/(H-l)}% / ${100*W/w}% ${100*H/l}% no-repeat;border-radius:5px"></div></div>`
+}
+function packFor(j,h=48){return pack(db.items.findIndex(t=>t.sku===j),h)}
+function artPanel(c){
+ panel(books[c],`<p>Trang gốc do công ty cung cấp • Chọn ảnh để xem kích thước đầy đủ.</p><a target="_blank" rel="noopener" href="${sheetUrl(c)}"><img style="width:100%;height:auto" alt="${books[c]}" src="${sheetUrl(c)}"></a><p>Thông tin từ catalogue chưa được đối chiếu với nhãn hiện hành.</p>`)
+ pop.style.width='min(96vw,1280px)'
+}
+function galleryLink(){return `<div class="row chip" style="background:#fff"><div class=item>${pack(0,56)}${pack(15,56)}${pack(20,56)}<div><b>Catalogue SUNRISE</b><p>${db.items.filter(t=>!t.hidden).length} sản phẩm • 3 nhóm</p></div></div>${btn('Xem sản phẩm →','go(14);scrollTo(0,0)','primary')}</div>`}
+function foldText(x){return x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d')}
+function catList(){
+ catView=db.items.map((t,i)=>i).filter(i=>{let t=db.items[i];return (!t.hidden||R<2&&catHidden)&&(catType<0||t.c===catType)&&foldText(t.n+' '+t.size+' '+catCode(i)).includes(foldText(catQuery.trim()))})
+ return catView.map(i=>{let t=db.items[i],yes=catPick.includes(i)
+ return `<div style="background:white;border:1px solid #dde9e1;padding:12px;border-radius:14px;display:flex;flex-direction:column;gap:8px;min-width:0">
+ <button style="background:#f4f8f5;padding:10px 0;border:none" onclick="showPack(${i})">${pack(i)}</button><small>${catCode(i)} · ${esc(t.size)}</small>
+ <b style="flex:1;overflow-wrap:anywhere">${esc(t.n)}</b><div>${t.hidden?pill('Đã ẩn','red'):t.group>=0?pill(groups[t.group],t.group?'orange':'blue'):'<small>'+books[t.c]+'</small>'}</div>
+ <div class=item>${b('Chi tiết','showPack('+i+')')}${btn(yes?'✓ Đã chọn':'+ So sánh','togglePack('+i+')',yes?'on':'flat')}</div></div>`}).join('')||'<p>Không có sản phẩm phù hợp.</p>'
+}
+function refreshCat(){$('cards').innerHTML=catList();$('compare').innerHTML=catPick.length?btn('So sánh ('+catPick.length+'/2)','comparePacks()','primary')+b('Bỏ chọn','catPick=[];refreshCat()'):''}
+function gallery(){
+ catPick=catPick.filter(i=>!db.items[i].hidden)
+ return box('Catalogue SUNRISE',`<div class=item style="margin:14px 0"><input type=search aria-label="Tìm sản phẩm" placeholder="Tên, mã, quy cách…" value="${esc(catQuery)}" oninput="catQuery=this.value;refreshCat()"><select aria-label="Danh mục" onchange="catType=+this.value;refreshCat()">${['Tất cả sản phẩm',...books.slice(0,3)].map((n,i)=>'<option value="'+(i-1)+'" '+(catType===i-1?'selected':'')+'>'+n+'</option>').join('')}</select>
+ ${R<2?'<label class=item><input style="width:auto" type=checkbox '+(catHidden?'checked':'')+' onchange="catHidden=this.checked;refreshCat()">Hiện cả mẫu đã ẩn</label>':''}<div class=item id=compare>${catPick.length?btn('So sánh','comparePacks()'):''}</div></div>
+ <div id=cards style="display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr))">${catList()}</div>
+ <h2 style="margin-top:22px">Tài liệu gốc</h2><div class=item>${books.map((n,i)=>b(n,'artPanel('+i+')')).join('')}</div>`,'<div class=item>'+b('Xếp hạng bán chạy ↓',"document.getElementById('ranking').scrollIntoView()")+(R<2?btn('＋ Thêm mẫu','editPack(-1)','primary'):'')+'</div>')
+}
+function togglePack(i){
+ if(catPick.includes(i))catPick=catPick.filter(k=>k!==i)
+ else if(catPick.length<2)catPick.push(i)
+ else return no('Chọn tối đa hai mẫu. Bỏ một mẫu trước khi chọn thêm.')
+ refreshCat()
+}
+function comparePacks(){
+ if(catPick.length!==2)return no('Chọn hai mẫu để so sánh.')
+ panel('So sánh bao bì','<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'+catPick.map(i=>{let t=db.items[i];return '<div>'+pack(i,185)+'<h3>'+esc(t.n)+'</h3><p>'+books[t.c]+'</p><b>'+esc(t.size)+'</b><p>'+(groups[t.group]||'Chưa phân nhóm')+'</p></div>'}).join('')+'</div>')
+}
+
+
+function showPack(i){
+ const t=db.items[i]
+ if(!t||t.hidden&&R>1)return no('Mẫu này hiện không có trong catalogue.')
+ const sku=t.sku
+ panel(esc(t.n),'<div class=row>'+b('← Trước','flipPack('+i+',-1)')+pill(catCode(i))+b('Tiếp →','flipPack('+i+',1)')+'</div><div id=packTouch>'+pack(i,278)+'</div><p>'+books[t.c]+' • '+esc(t.size)+'</p><div class=row><b>'+(sku==null?'Chưa có giá':money(db.p[sku][1])+' • demo')+'</b>'+pill(groups[t.group]||'Chưa phân nhóm')+'</div>'+(sku!=null?'<p>Tồn kho vùng đang xem • '+sum(regions.map((_,k)=>k).filter(visibleRegion),k=>available(k,sku))+'</p>':'')+'<div class=item style="margin-top:14px">'+(sku!=null&&R<=4&&!t.hidden?btn('Tạo đơn','order('+sku+')','primary'):'')+(R<2?btn('Chỉnh sửa','editPack('+i+')'):'')+(originalProducts[i]?btn('Trang gốc','artPanel('+originalProducts[i][0]+')')+btn('Mã QR','packQR('+i+')'):'')+'</div>')
+ let x=0,area=$('packTouch')
+ area.ontouchstart=e=>x=e.touches[0].clientX
+ area.ontouchend=e=>{let d=x-e.changedTouches[0].clientX;if(Math.abs(d)>60)flipPack(i,Math.sign(d))}
+}
+function flipPack(i,dir){if(!catView.includes(i))catView=db.items.map((_,k)=>k).filter(k=>!db.items[k].hidden);showPack(catView[(catView.indexOf(i)+dir+catView.length)%catView.length])}
+function packQR(i){let q=qrcode(0,'M');q.addData(location.href.split('#')[0]+'#catalog-'+i);q.make();panel(esc(db.items[i].n),'<div class=qr>'+q.createSvgTag(5,20)+'</div><p>Mở mẫu gốc trên thiết bị khác. Giá và chỉnh sửa chỉ lưu tại trình duyệt.</p>'+btn('In QR','window.print()'))}
+function editPack(i){
+ if(R>1)return
+ const t=db.items[i]||{n:'',c:0,size:'',group:-1}
+ const f=modal(i<0?'Thêm mẫu bao bì':esc(t.n),field('Tên sản phẩm','n','text',t.n)+field('Quy cách','size','text',t.size)+field('Danh mục','c',books.slice(0,3))+field('Phân nhóm','g',['Chưa phân nhóm',...groups])+field('Hiển thị','hide',['Hiện trong catalogue','Ẩn mẫu'])+imageField+(t.sku==null?'<label>Giá demo (đồng) • bỏ trống nếu chưa bán<input type=number name=price min=1 max=999999999></label><p>Nhập giá và chọn nhóm để tạo mã bán mới. Giá sẽ được cố định để bảo toàn lịch sử đơn hàng. Tồn kho ban đầu bằng 0.</p>':'<p>Giá đã gắn với mã bán • '+money(db.p[t.sku][1])+'</p>'),async d=>{
+ let img=await readPhoto(d);if(img===false)return false
+ if(i<0&&!img)return no('Cần chọn ảnh cho mẫu mới.')
+ if(!d.n.trim()||!d.size.trim()||/[<>&|]/.test(d.n+d.size))return no('Kiểm tra tên và quy cách.')
+ if((d.price||t.sku!=null)&&!+d.g)return no('Vui lòng chọn nhóm bán.')
+ if(i<0){i=db.items.length;db.items.push(t)}
+ Object.assign(t,{n:d.n.trim(),size:d.size.trim(),group:+d.g-1,c:+d.c,hidden:!!+d.hide,img:img||t.img})
+ if(d.price){t.sku=db.p.length;db.p.push([catCode(i)+' • '+t.n,+d.price,books[t.c]]);db.a.forEach(a=>a.k.push(0))}
+ if(t.sku!=null){db.p[t.sku][0]=catCode(i)+' • '+t.n;db.p[t.sku][2]=books[t.c];db.productGroups[t.sku]=t.group}
+ catQuery='';catType=-1;catPick=[]
+ })
+ f.elements.c.value=t.c;f.elements.g.value=t.group+1;f.elements.hide.value=+!!t.hidden
+}
+function hiddenSku(k){return db.items.some(t=>t.sku===k&&t.hidden)}
+
+
 let baseline = snapshot(),
   changeSource = "Đơn hàng";
 start();
