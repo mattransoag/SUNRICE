@@ -477,6 +477,7 @@ const idx = (o) => db.o.indexOf(o),
       ? Math.round((received(o) * o.h) / 100)
       : 0;
 function save() {
+  const notice = recordChanges();
   try {
     localStorage.setItem("sunV2", JSON.stringify(db));
   } catch {
@@ -485,7 +486,7 @@ function save() {
     return;
   }
   go(page);
-  note.textContent = "Đã lưu trên thiết bị";
+  note.textContent = notice || "Đã lưu trên thiết bị";
   clearTimeout(timer);
   timer = setTimeout(() => (note.textContent = ""), 1700);
 }
@@ -589,7 +590,7 @@ function go(i) {
         opts(["Tất cả vùng", ...regions]) +
         "</select>"
       : "") +
-    ([0, 1, 2, 7, 10, 11, 13].includes(i)
+    ([0, 1, 7, 10, 11, 13].includes(i)
       ? '<select aria-label="Kỳ" id=per onchange="period=+this.value;go(page)">' +
         opts(["30 ngày qua", "90 ngày qua", "365 ngày qua"]) +
         "</select>"
@@ -620,7 +621,7 @@ function go(i) {
       portal,
       productPage,
     ][i]() +
-    "<footer>SUNRISE V2.2 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
+    "<footer>SUNRISE V2.3 PRO • Phân quyền và số liệu mô phỏng. Dữ liệu chỉ lưu tại trình duyệt này. Không nhập thông tin thật.</footer>";
   if ($("reg")) reg.value = region;
   if ($("per")) per.value = period;
   if (i === 7) calc();
@@ -659,35 +660,37 @@ function findNow() {
 function alertsBox() {
   panel(
     "Thông báo",
-    [
+    tierNotices() +
       [
-        1,
-        allActive.filter((o) => ![2].includes(o.status)).length +
-          " đơn chưa giao xong",
-      ],
-      [
-        4,
-        late.length +
-          " đơn quá hạn • " +
-          debts.filter((o) => daysLeft(o) >= 0 && daysLeft(o) <= 7).length +
-          " sắp đến hạn",
-      ],
-      [
-        3,
-        R === 4
-          ? "Kiểm tra tồn đại lý"
-          : lots().filter((l) => l.expiry <= dateInput(+now + 30 * day) && l.q)
-              .length + " lô cận hoặc hết hạn",
-      ],
-      [11, A.filter((j) => !recent(j)).length + " đại lý cần ghé thăm"],
-      [
-        13,
-        logs("tickets").filter((x) => !x.done).length + " yêu cầu hỗ trợ mở",
-      ],
-    ]
-      .filter(([i]) => rights[R].includes(i))
-      .map(([i, t]) => b(t + " →", "jump(" + i + ")"))
-      .join(""),
+        [
+          1,
+          allActive.filter((o) => ![2].includes(o.status)).length +
+            " đơn chưa giao xong",
+        ],
+        [
+          4,
+          late.length +
+            " đơn quá hạn • " +
+            debts.filter((o) => daysLeft(o) >= 0 && daysLeft(o) <= 7).length +
+            " sắp đến hạn",
+        ],
+        [
+          3,
+          R === 4
+            ? "Kiểm tra tồn đại lý"
+            : lots().filter(
+                (l) => l.expiry <= dateInput(+now + 30 * day) && l.q,
+              ).length + " lô cận hoặc hết hạn",
+        ],
+        [11, A.filter((j) => !recent(j)).length + " đại lý cần ghé thăm"],
+        [
+          13,
+          logs("tickets").filter((x) => !x.done).length + " yêu cầu hỗ trợ mở",
+        ],
+      ]
+        .filter(([i]) => rights[R].includes(i))
+        .map(([i, t]) => b(t + " →", "jump(" + i + ")"))
+        .join(""),
   );
 }
 function scene() {
@@ -1150,18 +1153,12 @@ function recent(j) {
   );
 }
 const tierNames = ["VIP", "A", "B", "C", "D"];
+
+db.accounts ??= {};
+db.tierLog ??= [];
+const thresholds = [500e6, 100e6, 50e6, 10e6, 0];
 function dealerTier(v) {
-  if (v > 500e6) return "VIP";
-  if (v > 100e6 && v < 500e6) return "A";
-  if (v > 50e6 && v < 100e6) return "B";
-  if (v > 10e6 && v < 50e6) return "C";
-  return "D";
-}
-function dealerVolume(j) {
-  return sum(
-    receipts.filter((o) => o.a === j && !o.returned),
-    gross,
-  );
+  return tierNames[thresholds.findIndex((n) => v >= n)];
 }
 function tierBadge(t) {
   return pill(
@@ -1169,36 +1166,209 @@ function tierBadge(t) {
     t === "VIP" ? "orange" : t === "A" ? "" : "blue",
   );
 }
-function tierSummary(j) {
-  let v = dealerVolume(j);
+let viewYear = +today.slice(0, 4),
+  viewMode = 0,
+  viewMonth = +today.slice(5, 7),
+  viewQuarter = Math.ceil(viewMonth / 3),
+  viewCrop = 0;
+const yearNow = +today.slice(0, 4),
+  monthNow = +today.slice(5, 7);
+function monthsOf(y) {
+  return Array.from(
+    { length: y === yearNow ? monthNow : 12 },
+    (_, k) => y + "-" + String(k + 1).padStart(2, "0"),
+  );
+}
+function selectedMonths() {
+  const m = monthsOf(viewYear);
+  if (viewMode === 1) return m.slice(viewMonth - 1, viewMonth);
+  if (viewMode === 2) return m.slice((viewQuarter - 1) * 3, viewQuarter * 3);
+  if (viewMode === 3) {
+    let [a, z] = cropRange(viewCrop, viewYear);
+    return [...m, ...(viewYear < yearNow ? monthsOf(viewYear + 1) : [])].filter(
+      (d) => d >= a.slice(0, 7) && d <= z.slice(0, 7),
+    );
+  }
+  return m;
+}
+function yearKey(j, y) {
+  return j + "-" + y;
+}
+function monthSales(j, m, book = db.accounts) {
+  const row = book[yearKey(j, m.slice(0, 4))];
+  return row
+    ? (row[m] ?? 0)
+    : sum(
+        db.o.filter(
+          (o) =>
+            o.a === j &&
+            o.status === 2 &&
+            !o.returned &&
+            dateInput(o.t).startsWith(m),
+        ),
+        gross,
+      );
+}
+function volume(j, ms, book = db.accounts) {
+  return sum(ms, (m) => monthSales(j, m, book));
+}
+function dealerVolume(j, y = yearNow) {
+  return volume(j, monthsOf(y));
+}
+function progressTier(v) {
+  let k = tierNames.indexOf(dealerTier(v));
+  return k
+    ? '<progress max="' +
+        thresholds[k - 1] +
+        '" value="' +
+        v +
+        '"></progress><small>Còn ' +
+        money(thresholds[k - 1] - v) +
+        " để lên " +
+        tierNames[k - 1] +
+        "</small>"
+    : pill("Đã đạt VIP", "orange");
+}
+function tierSummary(j, y = yearNow) {
+  let v = dealerVolume(j, y);
   return (
-    '<div class="row chip">' +
+    "<div class=chip><div class=row>" +
     tierBadge(dealerTier(v)) +
     "<b>" +
     money(v) +
-    "</b><small>Doanh số trước chiết khấu • " +
-    getDays() +
-    " ngày • đơn đã giao theo ngày lập</small></div>"
+    "</b></div><p>Lũy kế năm " +
+    y +
+    " • " +
+    (db.accounts[yearKey(j, y)] ? "Kế toán" : "Đơn đã giao") +
+    "</p>" +
+    progressTier(v) +
+    b("Lịch sử theo tháng →", "tierHistory(" + j + "," + y + ")") +
+    "</div>"
   );
+}
+function tierHistory(j, y) {
+  let cum = 0,
+    rows = monthsOf(y).map((m) => {
+      let n = monthSales(j, m);
+      cum += n;
+      return [m, money(n), money(cum), tierBadge(dealerTier(cum))];
+    });
+  panel(
+    nameOf(j) + " • " + y,
+    table("Tháng|Phát sinh|Lũy kế|Hạng", rows) + logTable(j, y),
+  );
+}
+function logTable(j, y) {
+  let list = db.tierLog.filter(
+    (x) => (j === null ? A.includes(x.a) : x.a === j) && (!y || x.y === y),
+  );
+  return list.length
+    ? "<h2>Nhật ký xét hạng</h2>" +
+        table(
+          "Ghi nhận|Đại lý|Trước → Sau|Nguồn",
+          list.map((x) => [
+            new Date(x.t).toLocaleString("vi-VN"),
+            nameOf(x.a) + " • " + x.y,
+            x.from +
+              " → " +
+              x.to +
+              "<br>" +
+              money(x.before) +
+              " → " +
+              money(x.after),
+            esc(x.src),
+          ]),
+        )
+    : "<p>Chưa có thay đổi được ghi nhận.</p>";
 }
 function tierRules() {
   panel(
-    "Quy tắc phân loại",
-    table("Loại|Doanh số trong kỳ (triệu đồng)", [
-      ["VIP", "Trên 500"],
-      ["A", "Trên 100 và dưới 500"],
-      ["B", "Trên 50 và dưới 100"],
-      ["C", "Trên 10 và dưới 50"],
-      ["D", "Từ 10 trở xuống hoặc đúng 50, 100, 500"],
+    "Xét hạng theo năm",
+    table("Loại|Doanh số lũy kế (triệu đồng)", [
+      ["VIP", "Từ 500"],
+      ["A", "Từ 100 đến dưới 500"],
+      ["B", "Từ 50 đến dưới 100"],
+      ["C", "Từ 10 đến dưới 50"],
+      ["D", "Dưới 10"],
     ]) +
-      "<p>Tính theo giá trước chiết khấu của đơn đã giao, theo ngày lập. Loại trừ đơn hủy, trả lại. Nợ quá hạn được cảnh báo riêng.</p>",
+      "<p>Tính lại từ 01/01 hằng năm. Khi chưa có báo cáo kế toán, dùng đơn đã giao theo ngày lập trước giảm giá. Khi kế toán nhập số, chỉ cộng các tháng đã nhập của đại lý trong năm. Báo cáo tháng, quý, vụ dùng để so sánh, không đổi hạng năm.</p>",
+  );
+}
+function tierControls() {
+  let sel = (title, key, values, chosen) =>
+    "<label>" +
+    title +
+    '<select onchange="' +
+    key +
+    '=+this.value;go(2)">' +
+    values
+      .map(
+        ([k, t]) =>
+          '<option value="' +
+          k +
+          '" ' +
+          (chosen === k ? "selected" : "") +
+          ">" +
+          t +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>";
+  let options = (arr) => arr.map((s, i) => [i, s]);
+  let years = Array.from(
+    new Set([
+      yearNow,
+      yearNow - 1,
+      yearNow - 2,
+      ...Object.keys(db.accounts).map((k) => +k.split("-")[1]),
+      ...db.o.map((o) => +dateInput(o.t).slice(0, 4)),
+    ]),
+  ).sort((a, b) => b - a);
+  return (
+    "<div class=item>" +
+    sel(
+      "Năm xét hạng",
+      "viewYear",
+      years.map((y) => [y, y]),
+      viewYear,
+    ) +
+    sel(
+      "Phân tích",
+      "viewMode",
+      options(["Cả năm", "Tháng", "Quý", "Vụ"]),
+      viewMode,
+    ) +
+    (viewMode === 1
+      ? sel(
+          "Tháng",
+          "viewMonth",
+          Array.from({ length: 12 }, (_, i) => [i + 1, i + 1]),
+          viewMonth,
+        )
+      : viewMode === 2
+        ? sel(
+            "Quý",
+            "viewQuarter",
+            [
+              [1, "I"],
+              [2, "II"],
+              [3, "III"],
+              [4, "IV"],
+            ],
+            viewQuarter,
+          )
+        : viewMode === 3
+          ? sel("Vụ bắt đầu trong năm", "viewCrop", options(seasons), viewCrop)
+          : "") +
+    "</div>"
   );
 }
 function crm(filter = "") {
-  let rows = A.map((j) => {
-    let v = dealerVolume(j);
-    return { j, v, t: dealerTier(v) };
-  }).sort((a, b) => b.v - a.v);
+  let ms = selectedMonths(),
+    rows = A.map((j) => {
+      let v = dealerVolume(j, viewYear);
+      return { j, v, t: dealerTier(v), p: volume(j, ms) };
+    }).sort((x, y) => y.v - x.v);
   let tabs = ["", ...tierNames]
     .map((t) =>
       btn(
@@ -1208,24 +1378,57 @@ function crm(filter = "") {
       ),
     )
     .join("");
+  let tools =
+    R === 5
+      ? btn("＋ Nhập doanh số", "accountForm()", "primary") +
+        btn("Nhập Excel", "excelForm()")
+      : R < 3
+        ? btn("＋ Thêm đại lý", "dealer()", "primary")
+        : "";
   return (
-    '<div id="dealerList">' +
+    "<div id=dealerList>" +
     box(
       "Phân loại đại lý",
-      '<div class=item style="margin:14px 0">' +
+      tierControls() +
+        "<div class=item>" +
         tabs +
-        "</div><p>Doanh số trước chiết khấu • Đơn đã giao theo ngày lập trong " +
-        getDays() +
-        " ngày qua.</p>" +
+        '</div><p style="margin-top:10px">Hạng năm theo doanh số từ tháng 1. ' +
+        (viewMode
+          ? ms.length
+            ? "So sánh " +
+              ms[0] +
+              " đến " +
+              ms.at(-1) +
+              ". Hạng kỳ chỉ để tham khảo."
+            : "Kỳ này chưa diễn ra."
+          : "Chọn đại lý để xem tiến độ và lịch sử.") +
+        "</p>" +
         table(
-          "Đại lý|Phân loại|Doanh số|Doanh thu|Vùng|Nhân viên|Dư nợ|Chăm sóc",
+          "Đại lý|Hạng năm|Lũy kế " +
+            viewYear +
+            (viewMode ? "|Doanh số kỳ|Hạng kỳ" : "") +
+            "|Nguồn năm|Vùng|Nhân viên|Dư nợ|Chăm sóc",
           rows
             .filter((x) => !filter || x.t === filter)
-            .map(({ j, v, t }) => [
-              b(nameOf(j), "profile(" + j + ")"),
+            .map(({ j, v, t, p }) => [
+              b(nameOf(j), "profile(" + j + ")") +
+                "<br><small>" +
+                esc(db.a[j].u) +
+                "</small>",
               tierBadge(t),
-              money(v),
-              money(sales(j)),
+              money(v) + "<br>" + progressTier(v),
+              ...(viewMode
+                ? [
+                    ms.length ? money(p) : "—",
+                    ms.length ? tierBadge(dealerTier(p)) : "—",
+                  ]
+                : []),
+              (db.accounts[yearKey(j, viewYear)]
+                ? "Kế toán • " +
+                  Object.keys(db.accounts[yearKey(j, viewYear)]).length +
+                  " tháng"
+                : "Đơn đã giao") +
+                (R === 5 ? b("Nhập / sửa", "accountForm(" + j + ")") : ""),
               regions[db.a[j].r],
               staff[agent(j)],
               money(out(j)) +
@@ -1235,14 +1438,222 @@ function crm(filter = "") {
               recent(j) ? "Đã ghé" : pill("Cần ghé", "orange"),
             ]),
         ),
-      "<div class=item>" +
-        b("Xem quy tắc", "tierRules()") +
-        (R < 3 ? btn("＋ Thêm đại lý", "dealer()", "primary") : "") +
-        "</div>",
+      "<div class=item>" + b("Xem quy tắc", "tierRules()") + tools + "</div>",
     ) +
+    box("Biến động năm " + viewYear, logTable(null, viewYear)) +
     "</div>"
   );
 }
+function accountForm(j = A[0]) {
+  if (R !== 5 || !A.includes(j)) return;
+  panel(
+    "Doanh số kế toán",
+    pick() +
+      field(
+        "Tháng phát sinh",
+        "month",
+        "month",
+        viewYear +
+          "-" +
+          String(viewYear === yearNow ? monthNow : 12).padStart(2, "0"),
+        "2000-01",
+        today.slice(0, 7),
+      ) +
+      field(
+        "Tổng phát sinh trong tháng (đồng)",
+        "amount",
+        "number",
+        "",
+        0,
+        9999999999999,
+      ) +
+      "<p id=prior></p>" +
+      btn("Xem trước", "previewManual()", "primary"),
+  );
+  let f = pop.querySelector("form");
+  f.a.value = A.indexOf(j);
+  function fill() {
+    let m = f.month.value,
+      v = db.accounts[yearKey(A[f.a.value], m.slice(0, 4))]?.[m];
+    f.amount.value = v ?? "";
+    $("prior").textContent =
+      v === undefined
+        ? "Nhập số của riêng tháng, không nhập lũy kế."
+        : "Số đã ghi " + money(v) + ". Nhập lại để thay thế.";
+  }
+  f.a.onchange = f.month.onchange = fill;
+  fill();
+}
+function previewManual() {
+  let f = pop.querySelector("form");
+  if (f.reportValidity())
+    previewAccounts(
+      [[A[f.a.value], f.month.value, +f.amount.value]],
+      "Nhập tay",
+    );
+}
+function excelForm() {
+  if (R !== 5) return;
+  panel(
+    "Nhập doanh số từ Excel",
+    '<p>Một dòng cho mỗi đại lý và tháng. Mã đại lý nằm dưới tên trong danh sách. Giữ nguyên tiêu đề, nhập tháng dạng YYYY-MM và tiền đồng nguyên. Tối đa 300 dòng.</p><a download="SUNRISE-doanh-so.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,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">Tải mẫu Excel</a><label>Tệp .xlsx (tối đa 1 MB)<input id=sheetInput type=file accept=".xlsx"></label>' +
+      btn("Kiểm tra và xem trước", "parseSales()", "primary") +
+      "<p id=sheetError></p>",
+  );
+}
+async function parseSales() {
+  let input = $("sheetInput"),
+    file = input.files[0];
+  if (!file || file.size > 1e6 || !file.name.toLowerCase().endsWith(".xlsx"))
+    return no("Chọn tệp .xlsx tối đa 1 MB");
+  try {
+    let [h, ...rows] = await readSRExcel(file);
+    if (input !== $("sheetInput") || !pop.open) return;
+    if (h?.slice(0, 3).join("|") !== "Mã đại lý|Tháng|Doanh số (đồng)")
+      throw Error("Tiêu đề không khớp mẫu");
+    previewAccounts(
+      rows.map(([u, m, n]) => [
+        A.find(
+          (j) =>
+            db.a[j].u.trim().toLowerCase() === String(u).trim().toLowerCase(),
+        ),
+        String(m).trim(),
+        typeof n === "number" ? n : /^[0-9]+$/.test(n) ? Number(n) : NaN,
+      ]),
+      "Excel",
+    );
+  } catch (e) {
+    if ($("sheetError"))
+      $("sheetError").textContent =
+        "Không đọc được bảng. Kiểm tra đúng mẫu Excel và trang đầu tiên.";
+  }
+}
+
+function previewAccounts(entries, src) {
+  if (R !== 5) return;
+  if (!entries.length || entries.length > 300)
+    return no("Cần từ 1 đến 300 dòng dữ liệu.");
+  const seen = new Set(),
+    next = structuredClone(db.accounts),
+    changed = new Map(),
+    details = [];
+  for (let [i, [j, m, v]] of entries.entries()) {
+    let id = j + "-" + m,
+      y = +m.slice(0, 4),
+      key = yearKey(j, y);
+    if (
+      !A.includes(j) ||
+      !/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(m) ||
+      m > today.slice(0, 7) ||
+      !Number.isSafeInteger(v) ||
+      v < 0 ||
+      v > 9999999999999 ||
+      seen.has(id)
+    )
+      return no(
+        "Dòng " +
+          (i + 2) +
+          " không hợp lệ. Kiểm tra mã đại lý trong vùng, tháng, số tiền và dòng trùng.",
+      );
+    seen.add(id);
+    let row = (next[key] ??= {});
+    if (row[m] === v) continue;
+    details.push([
+      nameOf(j),
+      m,
+      row[m] === undefined ? "—" : money(row[m]),
+      money(v),
+    ]);
+    row[m] = v;
+    changed.set(key, [j, y]);
+  }
+  if (!details.length) return no("Số liệu đã có, không cần nhập lại.");
+  const totals = [...changed.values()].map(([j, y]) => {
+    let before = dealerVolume(j, y),
+      after = volume(j, monthsOf(y), next);
+    return [
+      nameOf(j),
+      y,
+      money(before) + " → " + money(after),
+      dealerTier(before) + " → " + dealerTier(after),
+    ];
+  });
+  modal(
+    "Xác nhận doanh số",
+    "<p class=alert>Chỉ dùng số kế toán của đại lý trong năm đã nhập. Tháng chưa nhập tính 0. Dòng cùng tháng sẽ thay thế số cũ. Không thay đổi đơn hàng hay công nợ.</p>" +
+      table("Đại lý|Năm|Lũy kế|Hạng", totals) +
+      table("Đại lý|Tháng|Cũ|Mới", details),
+    () => {
+      if (R !== 5) return false;
+      viewYear = Math.max(...[...changed.values()].map((x) => x[1]));
+      viewMode = 0;
+      db.accounts = next;
+      changeSource = src;
+    },
+    "Lưu " + details.length + " dòng",
+  );
+}
+function snapshot() {
+  let map = new Map();
+  db.a.forEach((a, j) => {
+    let years = new Set([
+      yearNow,
+      ...Object.keys(db.accounts)
+        .filter((k) => k.startsWith(j + "-"))
+        .map((k) => +k.split("-")[1]),
+      ...db.o.filter((o) => o.a === j).map((o) => +dateInput(o.t).slice(0, 4)),
+    ]);
+    for (let y of years)
+      map.set(yearKey(j, y), { a: j, y, v: dealerVolume(j, y) });
+  });
+  return map;
+}
+function recordChanges() {
+  let after = snapshot(),
+    events = [];
+  for (let [key, { a, y, v }] of after) {
+    let before = baseline.get(key)?.v ?? 0;
+    if (before === v) continue;
+    events.push({
+      a,
+      y,
+      before,
+      after: v,
+      from: dealerTier(before),
+      to: dealerTier(v),
+      t: Date.now(),
+      src: changeSource,
+    });
+  }
+  db.tierLog.unshift(...events);
+  baseline = after;
+  changeSource = "Đơn hàng";
+  let shifts = events.filter((x) => x.from !== x.to);
+  return shifts.length
+    ? nameOf(shifts[0].a) +
+        " • " +
+        shifts[0].from +
+        " → " +
+        shifts[0].to +
+        (shifts.length > 1
+          ? " và " + (shifts.length - 1) + " thay đổi khác"
+          : "")
+    : "";
+}
+function tierNotices() {
+  if (!rights[R].includes(2) && R !== 4) return "";
+  return db.tierLog
+    .filter((x) => A.includes(x.a) && x.from !== x.to)
+    .slice(0, 5)
+    .map((x) =>
+      b(
+        nameOf(x.a) + " • " + x.y + " • " + x.from + " → " + x.to,
+        "tierHistory(" + x.a + "," + x.y + ")",
+      ),
+    )
+    .join("");
+}
+
 function showTier(t) {
   $("dealerList").outerHTML = crm(t);
 }
@@ -1250,7 +1661,7 @@ function profile(j) {
   let a = db.a[j];
   panel(
     nameOf(j),
-    tierSummary(j) +
+    tierSummary(j, page === 2 ? viewYear : yearNow) +
       "<p>" +
       [a.h, a.s, a.u, a.addr || regions[a.r]].map(esc).join(" • ") +
       "</p>" +
@@ -2248,7 +2659,62 @@ function start() {
     if (!sessionStorage.getItem("sr-role")) login();
   }
 }
+let baseline = snapshot(),
+  changeSource = "Đơn hàng";
 start();
 window.onhashchange = start;
 if ("serviceWorker" in navigator && location.protocol === "https:")
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+
+/*MIT License
+
+Copyright (c) 2018 gitlab.com/catamphetamine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+MIT License
+
+Copyright (c) 2020 Arjun Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.*/
+(()=>{var ae={createDocument:function(e){return new DOMParser().parseFromString(e.trim(),"text/xml")}};var A=Uint8Array,R=Uint16Array,ue=Uint32Array,fe=new A([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),le=new A([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),tt=new A([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),se=function(r,e){for(var t=new R(31),n=0;n<31;++n)t[n]=e+=1<<r[n-1];for(var o=new ue(t[30]),n=1;n<30;++n)for(var i=t[n];i<t[n+1];++i)o[i]=i-t[n]<<5|n;return[t,o]},ce=se(fe,2),pe=ce[0],nt=ce[1];pe[28]=258,nt[258]=28;var ve=se(le,0),ot=ve[0],Un=ve[1],Sr=new R(32768);for(v=0;v<32768;++v)N=(v&43690)>>>1|(v&21845)<<1,N=(N&52428)>>>2|(N&13107)<<2,N=(N&61680)>>>4|(N&3855)<<4,Sr[v]=((N&65280)>>>8|(N&255)<<8)>>>1;var N,v,Q=(function(r,e,t){for(var n=r.length,o=0,i=new R(e);o<n;++o)r[o]&&++i[r[o]-1];var f=new R(e);for(o=0;o<e;++o)f[o]=f[o-1]+i[o-1]<<1;var a;if(t){a=new R(1<<e);var u=15-e;for(o=0;o<n;++o)if(r[o])for(var l=o<<4|r[o],s=e-r[o],c=f[r[o]-1]++<<s,p=c|(1<<s)-1;c<=p;++c)a[Sr[c]>>>u]=l}else for(a=new R(n),o=0;o<n;++o)r[o]&&(a[o]=Sr[f[r[o]-1]++]>>>15-r[o]);return a}),rr=new A(288);for(v=0;v<144;++v)rr[v]=8;var v;for(v=144;v<256;++v)rr[v]=9;var v;for(v=256;v<280;++v)rr[v]=7;var v;for(v=280;v<288;++v)rr[v]=8;var v,he=new A(32);for(v=0;v<32;++v)he[v]=5;var v;var it=Q(rr,9,1);var at=Q(he,5,1),br=function(r){for(var e=r[0],t=1;t<r.length;++t)r[t]>e&&(e=r[t]);return e},T=function(r,e,t){var n=e/8|0;return(r[n]|r[n+1]<<8)>>(e&7)&t},dr=function(r,e){var t=e/8|0;return(r[t]|r[t+1]<<8|r[t+2]<<16)>>(e&7)},ut=function(r){return(r+7)/8|0},xr=function(r,e,t){(e==null||e<0)&&(e=0),(t==null||t>r.length)&&(t=r.length);var n=new(r.BYTES_PER_ELEMENT==2?R:r.BYTES_PER_ELEMENT==4?ue:A)(t-e);return n.set(r.subarray(e,t)),n};var ft=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],j=function(r,e,t){var n=new Error(e||ft[r]);if(n.code=r,Error.captureStackTrace&&Error.captureStackTrace(n,j),!t)throw n;return n},lt=function(r,e,t){var n=r.length;if(!n||t&&t.f&&!t.l)return e||new A(0);var o=!e||t,i=!t||t.i;t||(t={}),e||(e=new A(n*3));var f=function(ne){var oe=e.length;if(ne>oe){var ie=new A(Math.max(oe*2,ne));ie.set(e),e=ie}},a=t.f||0,u=t.p||0,l=t.b||0,s=t.l,c=t.d,p=t.m,y=t.n,O=n*8;do{if(!s){a=T(r,u,1);var E=T(r,u+1,3);if(u+=3,E)if(E==1)s=it,c=at,p=9,y=5;else if(E==2){var K=T(r,u,31)+257,sr=T(r,u+10,15)+4,_=K+T(r,u+5,31)+1;u+=14;for(var U=new A(_),W=new A(19),h=0;h<sr;++h)W[tt[h]]=T(r,u+h*3,7);u+=sr*3;for(var w=br(W),H=(1<<w)-1,B=Q(W,w,1),h=0;h<_;){var P=B[T(r,u,H)];u+=P&15;var m=P>>>4;if(m<16)U[h++]=m;else{var x=0,V=0;for(m==16?(V=3+T(r,u,3),u+=2,x=U[h-1]):m==17?(V=3+T(r,u,7),u+=3):m==18&&(V=11+T(r,u,127),u+=7);V--;)U[h++]=x}}var S=U.subarray(0,K),g=U.subarray(K);p=br(S),y=br(g),s=Q(S,p,1),c=Q(g,y,1)}else j(1);else{var m=ut(u)+4,d=r[m-4]|r[m-3]<<8,D=m+d;if(D>n){i&&j(0);break}o&&f(l+d),e.set(r.subarray(m,D),l),t.b=l+=d,t.p=u=D*8,t.f=a;continue}if(u>O){i&&j(0);break}}o&&f(l+131072);for(var $=(1<<p)-1,q=(1<<y)-1,Y=u;;Y=u){var x=s[dr(r,u)&$],F=x>>>4;if(u+=x&15,u>O){i&&j(0);break}if(x||j(2),F<256)e[l++]=F;else if(F==256){Y=u,s=null;break}else{var J=F-254;if(F>264){var h=F-257,M=fe[h];J=T(r,u,(1<<M)-1)+pe[h],u+=M}var yr=c[dr(r,u)&q],gr=yr>>>4;yr||j(3),u+=yr&15;var g=ot[gr];if(gr>3){var M=le[gr];g+=dr(r,u)&(1<<M)-1,u+=M}if(u>O){i&&j(0);break}o&&f(l+131072);for(var te=l+J;l<te;l+=4)e[l]=e[l-g],e[l+1]=e[l+1-g],e[l+2]=e[l+2-g],e[l+3]=e[l+3-g];l=te}}t.l=s,t.p=Y,t.b=l,t.f=a,s&&(a=1,t.m=p,t.d=c,t.n=y)}while(!a);return l==e.length?e:xr(e,0,l)};var st=new A(0);var z=function(r,e){return r[e]|r[e+1]<<8},I=function(r,e){return(r[e]|r[e+1]<<8|r[e+2]<<16|r[e+3]<<24)>>>0},wr=function(r,e){return I(r,e)+I(r,e+4)*4294967296};function ct(r,e){return lt(r,e)}var Or=typeof TextDecoder<"u"&&new TextDecoder,pt=0;try{Or.decode(st,{stream:!0}),pt=1}catch{}var vt=function(r){for(var e="",t=0;;){var n=r[t++],o=(n>127)+(n>223)+(n>239);if(t+o>r.length)return[e,xr(r,t-1)];o?o==3?(n=((n&15)<<18|(r[t++]&63)<<12|(r[t++]&63)<<6|r[t++]&63)-65536,e+=String.fromCharCode(55296|n>>10,56320|n&1023)):o&1?e+=String.fromCharCode((n&31)<<6|r[t++]&63):e+=String.fromCharCode((n&15)<<12|(r[t++]&63)<<6|r[t++]&63):e+=String.fromCharCode(n)}};function Ar(r,e){if(e){for(var t="",n=0;n<r.length;n+=16384)t+=String.fromCharCode.apply(null,r.subarray(n,n+16384));return t}else{if(Or)return Or.decode(r);var o=vt(r),i=o[0],f=o[1];return f.length&&j(8),i}}var ht=function(r,e){return e+30+z(r,e+26)+z(r,e+28)},mt=function(r,e,t){var n=z(r,e+28),o=z(r,e+30),i=Ar(r.subarray(e+46,e+46+n),!(z(r,e+8)&2048)),f=e+46+n,a=I(r,e+20),u=t&&a==4294967295?yt(r,f,o):[a,I(r,e+24),I(r,e+42)],l=u[0],s=u[1],c=u[2];return[z(r,e+10),l,s,i,f+o+z(r,e+32),c]},yt=function(r,e,t){for(var n=e+t;z(r,e)!=1;e+=4+z(r,e+2))e+4>n&&j(13);return[wr(r,e+12),wr(r,e+4),wr(r,e+20)]};function me(r,e){for(var t={},n=r.length-22;I(r,n)!=101010256;--n)(!n||r.length-n>65558)&&j(13);var o=z(r,n+8);if(!o)return{};var i=I(r,n+16),f=i==4294967295||o==65535;if(f){var a=I(r,n-12);f=I(r,a)==101075792,f&&(o=I(r,a+32),i=I(r,a+48))}for(var u=e&&e.filter,l=0;l<o;++l){var s=mt(r,i,f),c=s[0],p=s[1],y=s[2],O=s[3],E=s[4],m=s[5],d=ht(r,m);i=E,(!u||u({name:O,size:p,originalSize:y,compression:c}))&&(c?c==8?t[O]=ct(r.subarray(d,d+p),new A(y)):j(14,"unknown compression type "+c):t[O]=xr(r,d,d+p))}return t}function jr(r){return r instanceof File||r instanceof Blob?r.arrayBuffer().then(Pr):Pr(r)}function Pr(r){var e=new Uint8Array(r),t=me(e);return Promise.resolve(gt(t))}function gt(r){for(var e=[],t=0,n=Object.keys(r);t<n.length;t++){var o=n[t];e[o]=Ar(r[o])}return e}function C(r,e){for(var t=0;t<r.childNodes.length;){var n=r.childNodes[t];if(n.nodeType===1&&k(n)===e)return n;t++}}function L(r,e){for(var t=[],n=0;n<r.childNodes.length;){var o=r.childNodes[n];o.nodeType===1&&k(o)===e&&t.push(o),n++}return t}function er(r,e,t){for(var n=0;n<r.childNodes.length;){var o=r.childNodes[n];e?o.nodeType===1&&k(o)===e&&t(o,n):t(o,n),n++}}function ye(r,e,t){var n=[];return er(r,e,function(o,i){n.push(t(o,i))}),n}var bt=/.+\:/;function k(r){return r.tagName.replace(bt,"")}function Er(r){if(r.nodeType!==1)return r.textContent;for(var e="<"+k(r),t=0;t<r.attributes.length;)e+=" "+r.attributes[t].name+'="'+r.attributes[t].value+'"',t++;e+=">";for(var n=0;n<r.childNodes.length;)e+=Er(r.childNodes[n]),n++;return e+="</"+k(r)+">",e}function ge(r){var e=r.documentElement,t=C(e,"sheetData"),n=[];return er(t,"row",function(o){er(o,"c",function(i){n.push(i)})}),n}function be(r,e){return C(e,"v")}function de(r,e){if(e.firstChild&&k(e.firstChild)==="is"&&e.firstChild.firstChild&&k(e.firstChild.firstChild)==="t")return e.firstChild.firstChild.textContent}function we(r){var e=r.documentElement,t=C(e,"dimension");if(t)return t.getAttribute("ref")}function Se(r){var e=r.documentElement,t=C(e,"cellStyleXfs");return t?L(t,"xf"):[]}function Oe(r){var e=r.documentElement,t=C(e,"cellXfs");return t?L(t,"xf"):[]}function xe(r){var e=r.documentElement,t=[],n=C(e,"numFmts");return n?L(n,"numFmt"):[]}function Ae(r){var e=r.documentElement;return ye(e,"si",function(t){var n=C(t,"t");if(n)return n.textContent;var o="";return er(t,"r",function(i){o+=C(i,"t").textContent}),o})}function Pe(r){var e=r.documentElement;return C(e,"workbookPr")}function je(r){var e=r.documentElement;return L(e,"Relationship")}function Ee(r){var e=r.documentElement,t=C(e,"sheets");return L(t,"sheet")}function Tr(r,e){var t=e.createDocument(r),n={},o=Pe(t);o&&o.getAttribute("date1904")==="1"&&(n.epoch1904=!0),n.sheets=[];var i=function(a){a.getAttribute("name")&&n.sheets.push({id:a.getAttribute("sheetId"),name:a.getAttribute("name"),relationId:a.getAttribute("r:id")})};return Ee(t).forEach(i),n}function Cr(r,e){var t=e.createDocument(r),n={sheets:{},sharedStrings:void 0,styles:void 0},o=function(f){var a=f.getAttribute("Target"),u=f.getAttribute("Type");switch(u){case"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles":n.styles=Ir(a);break;case"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings":n.sharedStrings=Ir(a);break;case"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet":n.sheets[f.getAttribute("Id")]=Ir(a);break}};return je(t).forEach(o),n}function Ir(r){return r[0]==="/"?r.slice(1):"xl/"+r}function tr(r){"@babel/helpers - typeof";return tr=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},tr(r)}function Te(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function Ie(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Te(Object(t),!0).forEach(function(n){dt(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Te(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function dt(r,e,t){return e=wt(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function wt(r){var e=St(r,"string");return tr(e)==="symbol"?e:String(e)}function St(r,e){if(tr(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(tr(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Fr(r,e){if(!r)return{};var t=e.createDocument(r),n=Se(t).map(Dr),o=xe(t).map(Ot).reduce(function(f,a){return f[a.id]=a,f},[]),i=function(a){return a.hasAttribute("xfId")?Ie(Ie({},n[a.xfId]),Dr(a,o)):Dr(a,o)};return Oe(t).map(i)}function Ot(r){return{id:r.getAttribute("numFmtId"),template:r.getAttribute("formatCode")}}function Dr(r,e){var t={};if(r.hasAttribute("numFmtId")){var n=r.getAttribute("numFmtId");e[n]?t.numberFormat=e[n]:t.numberFormat={id:n}}return t}function Mr(r,e){return r?Ae(e.createDocument(r)):[]}function nr(r,e){e&&e.epoch1904&&(r+=1462);var t=70*365+19,n=3600*1e3;return new Date(Math.round((r-t)*24*n))}function xt(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=At(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function At(r,e){if(r){if(typeof r=="string")return Ce(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Ce(r,e)}}function Ce(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function zr(r,e,t){if(r){var n=e[r];if(!n)throw new Error("Cell style not found: ".concat(r));if(!n.numberFormat)return!1;if(Pt.indexOf(Number(n.numberFormat.id))>=0||t.dateFormat&&n.numberFormat.template===t.dateFormat||t.smartDateParser!==!1&&n.numberFormat.template&&Tt(n.numberFormat.template))return!0}}var Pt=[14,15,16,17,18,19,20,21,22,27,30,36,45,46,47,50,57],jt=/^\[\$-414\]/,Et=/;@$/;function Tt(r){r=r.toLowerCase(),r=r.replace(jt,""),r=r.replace(Et,"");for(var e=r.split(/\W+/),t=xt(e),n;!(n=t()).done;){var o=n.value;if(It.indexOf(o)<0)return!1}return!0}var It=["ss","mm","h","hh","am","pm","d","dd","m","mm","mmm","mmmm","yy","yyyy","e"];function Vr(r,e,t){var n=t.getInlineStringValue,o=t.getInlineStringXml,i=t.getStyleId,f=t.styles,a=t.values,u=t.properties,l=t.options;switch(e||(e="n"),e){case"str":r=Nr(r,l);break;case"inlineStr":if(r=n(),r===void 0)throw new Error('Unsupported "inline string" cell value structure: '.concat(o()));r=Nr(r,l);break;case"s":var s=Number(r);if(isNaN(s))throw new Error('Invalid "shared" string index: '.concat(r));if(s>=a.length)throw new Error('An out-of-bounds "shared" string index: '.concat(r));r=a[s],r=Nr(r,l);break;case"b":if(r==="1")r=!0;else if(r==="0")r=!1;else throw new Error('Unsupported "boolean" cell value: '.concat(r));break;case"z":r=void 0;break;case"e":r=Ct(r);break;case"d":if(r===void 0)break;var c=new Date(r);if(isNaN(c.valueOf()))throw new Error('Unsupported "date" cell value: '.concat(r));r=c;break;case"n":if(r===void 0)break;var p=zr(i(),f,l);p?(r=De(r),r=nr(r,u)):r=(l.parseNumber||De)(r);break;default:throw new TypeError("Cell type not supported: ".concat(e))}return r===void 0&&(r=null),r}function Ct(r){switch(r){case 0:return"#NULL!";case 7:return"#DIV/0!";case 15:return"#VALUE!";case 23:return"#REF!";case 29:return"#NAME?";case 36:return"#NUM!";case 42:return"#N/A";case 43:return"#GETTING_DATA";default:return"#ERROR_".concat(r)}}function Nr(r,e){return e.trim!==!1&&(r=r.trim()),r===""&&(r=void 0),r}function De(r){var e=Number(r);if(isNaN(e))throw new Error('Invalid "numeric" cell value: '.concat(r));return e}var Dt=["","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"];function Fe(r){var e=function(l,s){return l-s},t=r.map(function(u){return u.row}).sort(e),n=r.map(function(u){return u.column}).sort(e),o=t[0],i=t[t.length-1],f=n[0],a=n[n.length-1];return[{row:o,column:f},{row:i,column:a}]}function Ft(r){for(var e=0,t=0;t<r.length;)e*=26,e+=Dt.indexOf(r[t]),t++;return e}function cr(r){return r=r.split(/(\d+)/),[parseInt(r[1]),Ft(r[0].trim())]}function kr(r,e,t,n,o,i,f){var a=cr(r.getAttribute("r")),u=be(e,r),l=u&&u.textContent,s;return r.hasAttribute("t")&&(s=r.getAttribute("t")),{row:a[0],column:a[1],value:Vr(l,s,{getInlineStringValue:function(){return de(e,r)},getInlineStringXml:function(){return Er(r)},getStyleId:function(){return r.getAttribute("s")},styles:o,values:n,properties:i,options:f})}}function Ur(r,e,t,n,o,i){var f=ge(r);return f.length===0?[]:f.map(function(a){return kr(a,r,e,t,n,o,i)})}function Mt(r,e){return kt(r)||Vt(r,e)||Nt(r,e)||zt()}function zt(){throw new TypeError(`Invalid attempt to destructure non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function Nt(r,e){if(r){if(typeof r=="string")return Me(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Me(r,e)}}function Me(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Vt(r,e){var t=r==null?null:typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t!=null){var n,o,i,f,a=[],u=!0,l=!1;try{if(i=(t=t.call(r)).next,e===0){if(Object(t)!==t)return;u=!1}else for(;!(u=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);u=!0);}catch(s){l=!0,o=s}finally{try{if(!u&&t.return!=null&&(f=t.return(),Object(f)!==f))return}finally{if(l)throw o}}return a}}function kt(r){if(Array.isArray(r))return r}function Rr(r){var e=we(r);if(e)return e=e.split(":").map(cr).map(function(t){var n=Mt(t,2),o=n[0],i=n[1];return{row:o,column:i}}),e.length===1&&(e=[e[0],e[0]]),e}function _r(r,e,t,n,o,i){var f=e.createDocument(r),a=Ur(f,e,t,n,o,i),u=Rr(f)||Fe(a);return{cells:a,dimensions:u}}function Ut(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=Rt(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function Rt(r,e){if(r){if(typeof r=="string")return ze(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return ze(r,e)}}function ze(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Br(r){for(var e=arguments.length>1&&arguments[1]!==void 0?arguments[1]:{},t=e.rowIndexMap,n=e.accessor,o=n===void 0?function(c){return c}:n,i=e.onlyTrimAtTheEnd,f=r.length-1;f>=0;){for(var a=!0,u=Ut(r[f]),l;!(l=u()).done;){var s=l.value;if(o(s)!==null){a=!1;break}}if(a)r.splice(f,1),t&&t.splice(f,1);else if(i)break;f--}return r}function _t(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=Bt(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function Bt(r,e){if(r){if(typeof r=="string")return Ne(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Ne(r,e)}}function Ne(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Lr(r){for(var e=arguments.length>1&&arguments[1]!==void 0?arguments[1]:{},t=e.accessor,n=t===void 0?function(c){return c}:t,o=e.onlyTrimAtTheEnd,i=r[0].length-1;i>=0;){for(var f=!0,a=_t(r),u;!(u=a()).done;){var l=u.value;if(n(l[i])!==null){f=!1;break}}if(f)for(var s=0;s<r.length;)r[s].splice(i,1),s++;else if(o)break;i--}return r}function Lt(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=ke(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function Xt(r,e){return Kt(r)||Gt(r,e)||ke(r,e)||Zt()}function Zt(){throw new TypeError(`Invalid attempt to destructure non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function ke(r,e){if(r){if(typeof r=="string")return Ve(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Ve(r,e)}}function Ve(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Gt(r,e){var t=r==null?null:typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t!=null){var n,o,i,f,a=[],u=!0,l=!1;try{if(i=(t=t.call(r)).next,e===0){if(Object(t)!==t)return;u=!1}else for(;!(u=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);u=!0);}catch(s){l=!0,o=s}finally{try{if(!u&&t.return!=null&&(f=t.return(),Object(f)!==f))return}finally{if(l)throw o}}return a}}function Kt(r){if(Array.isArray(r))return r}function Xr(r,e){var t=r.dimensions,n=r.cells;if(n.length===0)return[];for(var o=Xt(t,2),i=o[0],f=o[1],a=f.column,u=f.row,l=new Array(u),s=0;s<u;){l[s]=new Array(a);for(var c=0;c<a;)l[s][c]=null,c++;s++}for(var p=Lt(n),y;!(y=p()).done;){var O=y.value,E=O.row-1,m=O.column-1;m<a&&E<u&&(l[E][m]=O.value)}var d=e.rowMap;if(d)for(var D=0;D<l.length;)d[D]=D,D++;return l=Br(Lr(l,{onlyTrimAtTheEnd:!0}),{onlyTrimAtTheEnd:!0,rowIndexMap:d}),e.transformData&&(l=e.transformData(l)),l}function or(r){"@babel/helpers - typeof";return or=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},or(r)}function Wt(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=Ht(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function Ht(r,e){if(r){if(typeof r=="string")return Ue(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Ue(r,e)}}function Ue(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Re(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function _e(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Re(Object(t),!0).forEach(function(n){$t(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Re(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function $t(r,e,t){return e=qt(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function qt(r){var e=Yt(r,"string");return or(e)==="symbol"?e:String(e)}function Yt(r,e){if(or(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(or(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Zr(r,e){var t=arguments.length>2&&arguments[2]!==void 0?arguments[2]:{};t.sheet||(t=_e({sheet:1},t));var n=function(p){if(!r[p])throw new Error('"'.concat(p,'" file not found inside the *.xlsx file zip archive'));return r[p]},o=Cr(n("xl/_rels/workbook.xml.rels"),e),i=o.sharedStrings?Mr(n(o.sharedStrings),e):[],f=o.styles?Fr(n(o.styles),e):{},a=Tr(n("xl/workbook.xml"),e);if(t.getSheets)return a.sheets.map(function(c){var p=c.name;return{name:p}});var u=Jt(t.sheet,a.sheets);if(!u||!o.sheets[u])throw Qt(t.sheet,a.sheets);var l=_r(n(o.sheets[u]),e,i,f,a,t);t=_e({rowMap:[]},t);var s=Xr(l,t);return t.properties?{data:s,properties:a}:s}function Jt(r,e){if(typeof r=="number"){var t=e[r-1];return t&&t.relationId}for(var n=Wt(e),o;!(o=n()).done;){var i=o.value;if(i.name===r)return i.relationId}}function Qt(r,e){var t=e&&e.map(function(n,o){return'"'.concat(n.name,'" (#').concat(o+1,")")}).join(", ");return new Error("Sheet ".concat(typeof r=="number"?"#"+r:'"'+r+'"'," not found in the *.xlsx file.").concat(e?" Available sheets: "+t+".":""))}function X(r){"@babel/helpers - typeof";return X=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},X(r)}function Be(r,e){for(var t=0;t<e.length;t++){var n=e[t];n.enumerable=n.enumerable||!1,n.configurable=!0,"value"in n&&(n.writable=!0),Object.defineProperty(r,en(n.key),n)}}function rn(r,e,t){return e&&Be(r.prototype,e),t&&Be(r,t),Object.defineProperty(r,"prototype",{writable:!1}),r}function en(r){var e=tn(r,"string");return X(e)==="symbol"?e:String(e)}function tn(r,e){if(X(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(X(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function nn(r,e){if(!(r instanceof e))throw new TypeError("Cannot call a class as a function")}function on(r,e){if(typeof e!="function"&&e!==null)throw new TypeError("Super expression must either be null or a function");r.prototype=Object.create(e&&e.prototype,{constructor:{value:r,writable:!0,configurable:!0}}),Object.defineProperty(r,"prototype",{writable:!1}),e&&ir(r,e)}function an(r){var e=Le();return function(){var n=ar(r),o;if(e){var i=ar(this).constructor;o=Reflect.construct(n,arguments,i)}else o=n.apply(this,arguments);return un(this,o)}}function un(r,e){if(e&&(X(e)==="object"||typeof e=="function"))return e;if(e!==void 0)throw new TypeError("Derived constructors may only return object or undefined");return fn(r)}function fn(r){if(r===void 0)throw new ReferenceError("this hasn't been initialised - super() hasn't been called");return r}function Gr(r){var e=typeof Map=="function"?new Map:void 0;return Gr=function(n){if(n===null||!ln(n))return n;if(typeof n!="function")throw new TypeError("Super expression must either be null or a function");if(typeof e<"u"){if(e.has(n))return e.get(n);e.set(n,o)}function o(){return pr(n,arguments,ar(this).constructor)}return o.prototype=Object.create(n.prototype,{constructor:{value:o,enumerable:!1,writable:!0,configurable:!0}}),ir(o,n)},Gr(r)}function pr(r,e,t){return Le()?pr=Reflect.construct.bind():pr=function(o,i,f){var a=[null];a.push.apply(a,i);var u=Function.bind.apply(o,a),l=new u;return f&&ir(l,f.prototype),l},pr.apply(null,arguments)}function Le(){if(typeof Reflect>"u"||!Reflect.construct||Reflect.construct.sham)return!1;if(typeof Proxy=="function")return!0;try{return Boolean.prototype.valueOf.call(Reflect.construct(Boolean,[],function(){})),!0}catch{return!1}}function ln(r){return Function.toString.call(r).indexOf("[native code]")!==-1}function ir(r,e){return ir=Object.setPrototypeOf?Object.setPrototypeOf.bind():function(n,o){return n.__proto__=o,n},ir(r,e)}function ar(r){return ar=Object.setPrototypeOf?Object.getPrototypeOf.bind():function(t){return t.__proto__||Object.getPrototypeOf(t)},ar(r)}var b=(function(r){on(t,r);var e=an(t);function t(n){var o;return nn(this,t),o=e.call(this,"invalid"),o.reason=n,o}return rn(t)})(Gr(Error));function Kr(r){if(typeof r=="string"){var e=r;if(r=Number(r),String(r)!==e)throw new b("not_a_number")}if(typeof r!="number")throw new b("not_a_number");if(isNaN(r))throw new b("invalid_number");if(!isFinite(r))throw new b("out_of_bounds");return r}function Wr(r){if(typeof r=="string")return r;if(typeof r=="number"){if(isNaN(r))throw new b("invalid_number");if(!isFinite(r))throw new b("out_of_bounds");return String(r)}throw new b("not_a_string")}function Hr(r){if(typeof r=="boolean")return r;throw new b("not_a_boolean")}function $r(r,e){var t=e.properties;if(r instanceof Date){if(isNaN(r.valueOf()))throw new b("out_of_bounds");return r}if(typeof r=="number"){if(isNaN(r))throw new b("invalid_number");if(!isFinite(r))throw new b("out_of_bounds");var n=nr(r,t);if(isNaN(n.valueOf()))throw new b("out_of_bounds");return n}throw new b("not_a_date")}function sn(r,e){return vn(r)||pn(r,e)||He(r,e)||cn()}function cn(){throw new TypeError(`Invalid attempt to destructure non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function pn(r,e){var t=r==null?null:typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t!=null){var n,o,i,f,a=[],u=!0,l=!1;try{if(i=(t=t.call(r)).next,e===0){if(Object(t)!==t)return;u=!1}else for(;!(u=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);u=!0);}catch(s){l=!0,o=s}finally{try{if(!u&&t.return!=null&&(f=t.return(),Object(f)!==f))return}finally{if(l)throw o}}return a}}function vn(r){if(Array.isArray(r))return r}function G(r){"@babel/helpers - typeof";return G=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},G(r)}function hn(r,e){var t=typeof Symbol<"u"&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=He(r))||e&&r&&typeof r.length=="number"){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError(`Invalid attempt to iterate non-iterable instance.
+In order to be iterable, non-array objects must have a [Symbol.iterator]() method.`)}function He(r,e){if(r){if(typeof r=="string")return Xe(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);if(t==="Object"&&r.constructor&&(t=r.constructor.name),t==="Map"||t==="Set")return Array.from(r);if(t==="Arguments"||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Xe(r,e)}}function Xe(r,e){(e==null||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Ze(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function Ge(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Ze(Object(t),!0).forEach(function(n){mn(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Ze(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function mn(r,e,t){return e=yn(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function yn(r){var e=gn(r,"string");return G(e)==="symbol"?e:String(e)}function gn(r,e){if(G(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(G(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}var Ke={schemaPropertyValueForMissingColumn:void 0,schemaPropertyValueForUndefinedCellValue:void 0,schemaPropertyValueForNullCellValue:null,schemaPropertyShouldSkipRequiredValidationForMissingColumn:function(){return!1},getEmptyObjectValue:function(){return null},getEmptyArrayValue:function(){return null},isColumnOriented:!1,arrayValueSeparator:","};function Yr(r,e,t){t?t=Ge(Ge({},Ke),t):t=Ke;var n=t,o=n.isColumnOriented,i=n.rowIndexMap;Sn(e),o&&(r=wn(r));for(var f=r[0],a=[],u=[],l=1;l<r.length;l++){var s=$e(e,r[l],l,void 0,f,u,t);a.push(s)}if(i)for(var c=hn(u),p;!(p=c()).done;){var y=p.value;y.row=i[y.row-1]+1}return{rows:a,errors:u}}function $e(r,e,t,n,o,i,f){for(var a={},u=!0,l=function(h){var w=h.column,H=h.value,B=h.error,P=h.reason,x={error:B,row:t+1,column:w,value:H};return P&&(x.reason=P),r[w].type&&(x.type=r[w].type),x},s=[],c=function(){var h=y[p],w=r[h],H=G(w.type)==="object"&&!Array.isArray(w.type),B="".concat(n||"",".").concat(w.prop),P,x=o.indexOf(h),V=x<0;V||(P=e[x]);var S,g,$;if(H)S=$e(w.type,e,t,B,o,i,f);else if(V)S=f.schemaPropertyValueForMissingColumn;else if(P===void 0)S=f.schemaPropertyValueForUndefinedCellValue;else if(P===null)S=f.schemaPropertyValueForNullCellValue;else if(Array.isArray(w.type)){var q=dn(P,f.arrayValueSeparator).map(function(J){if(!g){var M=We(J,w,f);return M.error&&(S=J,g=M.error,$=M.reason),M.value}});if(!g){var Y=q.every(qr);S=Y?f.getEmptyArrayValue(q,{path:B}):q}}else{var F=We(P,w,f);g=F.error,$=F.reason,S=g?P:F.value}!g&&qr(S)&&w.required&&s.push({column:h,value:S,isMissingColumn:V}),g?i.push(l({column:h,value:S,error:g,reason:$})):(u&&!qr(S)&&(u=!1),S!==void 0&&(a[w.prop]=S))},p=0,y=Object.keys(r);p<y.length;p++)c();if(u)return f.getEmptyObjectValue(a,{path:n});for(var O=0,E=s;O<E.length;O++){var m=E[O],d=m.column,D=m.value,K=m.isMissingColumn,sr=K&&f.schemaPropertyShouldSkipRequiredValidationForMissingColumn(d,{object:a});if(!sr){var _=r[d].required,U=typeof _=="boolean"?_:_(a);U&&i.push(l({column:d,value:D,error:"required"}))}}return a}function We(r,e,t){if(r===null)return{value:null};var n;if(e.parse?n=Z(r,e.parse):e.type?n=bn(r,Array.isArray(e.type)?e.type[0]:e.type,t):n={value:r},n.error)return n;if(n.value!==null){if(e.oneOf&&e.oneOf.indexOf(n.value)<0)return{error:"invalid",reason:"unknown"};if(e.validate)try{e.validate(n.value)}catch(o){return{error:o.message}}}return n}function Z(r,e){try{var t=e(r);return t===void 0?{value:null}:{value:t}}catch(o){var n={error:o.message};return o.reason&&(n.reason=o.reason),n}}function bn(r,e,t){switch(e){case String:return Z(r,Wr);case Number:return Z(r,Kr);case Date:return Z(r,function(n){return $r(n,{properties:t.properties})});case Boolean:return Z(r,Hr);default:if(typeof e=="function")return Z(r,e);throw new Error("Unsupported schema type: ".concat(e&&e.name||e))}}function qe(r,e,t){for(var n=0,o="",i;t+n<r.length;){var f=r[t+n];if(f===e)return[o,n];if(f==='"'){var a=qe(r,'"',t+n+1);o+=a[0],n+=1+a[1]+1}else o+=f,n++}return[o,n]}function dn(r,e){for(var t=[],n=0;n<r.length;){var o=qe(r,e,n),i=sn(o,2),f=i[0],a=i[1];n+=a+e.length,t.push(f.trim())}return t}var wn=function(e){return e[0].map(function(t,n){return e.map(function(o){return o[n]})})};function Sn(r){for(var e=0,t=Object.keys(r);e<t.length;e++){var n=t[e],o=r[n];if(!o.prop)throw new Error('"prop" not defined for schema entry "'.concat(n,'".'))}}function qr(r){return r==null}function ur(r){"@babel/helpers - typeof";return ur=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},ur(r)}function Ye(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function Je(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Ye(Object(t),!0).forEach(function(n){On(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Ye(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function On(r,e,t){return e=xn(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function xn(r){var e=An(r,"string");return ur(e)==="symbol"?e:String(e)}function An(r,e){if(ur(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(ur(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Jr(r,e){var t=arguments.length>2&&arguments[2]!==void 0?arguments[2]:{},n=t.includeNullValues,o=t.ignoreEmptyRows,i=t.isColumnOriented,f=t.rowMap,a={schemaPropertyValueForMissingColumn:void 0,schemaPropertyValueForUndefinedCellValue:void 0,schemaPropertyValueForNullCellValue:void 0,schemaPropertyShouldSkipRequiredValidationForMissingColumn:function(s,c){var p=c.path;return!1},getEmptyObjectValue:function(s,c){var p=c.path;return p?void 0:null},getEmptyArrayValue:function(){return null},arrayValueSeparator:","};n&&(a.schemaPropertyValueForMissingColumn=null,a.schemaPropertyValueForUndefinedCellValue=null,a.schemaPropertyValueForNullCellValue=null,a.getEmptyObjectValue=function(l,s){var c=s.path;return null});var u=Yr(r,e,Je(Je({},a),{},{rowIndexMap:f,isColumnOriented:i}));return o!==!1&&(u.rows=u.rows.filter(function(l){return l!==a.getEmptyObjectValue(l,{path:void 0})})),u}function fr(r){"@babel/helpers - typeof";return fr=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},fr(r)}var Pn=["schemaPropertyValueForEmptyCell"];function Qe(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function rt(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?Qe(Object(t),!0).forEach(function(n){jn(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Qe(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function jn(r,e,t){return e=En(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function En(r){var e=Tn(r,"string");return fr(e)==="symbol"?e:String(e)}function Tn(r,e){if(fr(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(fr(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function In(r,e){if(r==null)return{};var t=Cn(r,e),n,o;if(Object.getOwnPropertySymbols){var i=Object.getOwnPropertySymbols(r);for(o=0;o<i.length;o++)n=i[o],!(e.indexOf(n)>=0)&&Object.prototype.propertyIsEnumerable.call(r,n)&&(t[n]=r[n])}return t}function Cn(r,e){if(r==null)return{};var t={},n=Object.keys(r),o,i;for(i=0;i<n.length;i++)o=n[i],!(e.indexOf(o)>=0)&&(t[o]=r[o]);return t}function Qr(r,e,t){var n=arguments.length>3&&arguments[3]!==void 0?arguments[3]:{},o=n.schemaPropertyValueForEmptyCell,i=In(n,Pn);return r(e,t,rt(rt({},i),{},{schemaPropertyValueForNullCellValue:o}))}function re(r){"@babel/helpers - typeof";return re=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},re(r)}function vr(r){for(var e={},t=0,n=Object.keys(r);t<n.length;t++){var o=n[t],i=r[o],f=void 0;re(i)==="object"&&(i=Object.keys(r[o])[0],f=vr(r[o][i])),e[o]={prop:i},f&&(e[o].type=f)}return e}function lr(r){"@babel/helpers - typeof";return lr=typeof Symbol=="function"&&typeof Symbol.iterator=="symbol"?function(e){return typeof e}:function(e){return e&&typeof Symbol=="function"&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},lr(r)}var Dn=["schema","map"];function et(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter(function(o){return Object.getOwnPropertyDescriptor(r,o).enumerable})),t.push.apply(t,n)}return t}function hr(r){for(var e=1;e<arguments.length;e++){var t=arguments[e]!=null?arguments[e]:{};e%2?et(Object(t),!0).forEach(function(n){Fn(r,n,t[n])}):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):et(Object(t)).forEach(function(n){Object.defineProperty(r,n,Object.getOwnPropertyDescriptor(t,n))})}return r}function Fn(r,e,t){return e=Mn(e),e in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function Mn(r){var e=zn(r,"string");return lr(e)==="symbol"?e:String(e)}function zn(r,e){if(lr(r)!=="object"||r===null)return r;var t=r[Symbol.toPrimitive];if(t!==void 0){var n=t.call(r,e||"default");if(lr(n)!=="object")return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return(e==="string"?String:Number)(r)}function Nn(r,e){if(r==null)return{};var t=Vn(r,e),n,o;if(Object.getOwnPropertySymbols){var i=Object.getOwnPropertySymbols(r);for(o=0;o<i.length;o++)n=i[o],!(e.indexOf(n)>=0)&&Object.prototype.propertyIsEnumerable.call(r,n)&&(t[n]=r[n])}return t}function Vn(r,e){if(r==null)return{};var t={},n=Object.keys(r),o,i;for(i=0;i<n.length;i++)o=n[i],!(e.indexOf(o)>=0)&&(t[o]=r[o]);return t}function ee(r,e,t){var n=t.schema,o=t.map,i=Nn(t,Dn);!n&&o&&(n=vr(o));var f=Zr(r,e,hr(hr({},i),{},{properties:n||i.properties}));return n?Qr(Jr,f.data,n,hr(hr({},i),{},{properties:f.properties})):f}function mr(r){var e=arguments.length>1&&arguments[1]!==void 0?arguments[1]:{};return jr(r).then(function(t){return ee(t,ae,e)})}window.readSRExcel=mr;})();
