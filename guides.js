@@ -27,9 +27,10 @@
     if (url) URL.revokeObjectURL(url);
     url = null;
   }
-  function lock() {
+  let pending=null;function lock() {pending=null;
     clearTimeout(timer);
     clearImage();
+    if(session&&pop.querySelector("[data-source40]")){pop.close();pop.replaceChildren()}
     session = null;
     epoch++;
     if (page === 17) app.replaceChildren();
@@ -55,9 +56,9 @@
     );
   }
   function version() {
-    document.querySelector(".logo small").textContent = "Phân phối • V3.5";
+    document.querySelector(".logo small").textContent = "Phân phối • V4.0";
     const f = app.querySelector("footer");
-    if (f) f.textContent = f.textContent.replace(/V3\.[23]/, "V3.5");
+    if (f) f.textContent = f.textContent.replace(/V3\.[23]/, "V4.0");
   }
   go = function (i) {
     clearImage();
@@ -156,7 +157,7 @@
       if (!staffOK() || !status.isConnected || id !== epoch) return;
       session = { key, books, src, offset: len + 4, query: "" };
       renew();
-      go(17);
+      go(17);if(pending!==null){const k=pending;pending=null;window.guideUI.product(k)}
     } catch {
       if (status.isConnected && id === epoch)
         status.textContent = "Kiểm tra lại gói tài liệu và tệp khóa hướng dẫn.";
@@ -275,6 +276,21 @@
     }
   }
   window.guideUI = {
+    profile(i){
+      if(!staffOK()||!session)return ''
+      const ref=db.items[i].ref
+      if(!ref)return '<p>Chưa đối chiếu được hoạt chất với danh mục gốc.</p>'
+      const [pg,a,al,b,bl]=source40[ref],src=session.books[0][1][pg][2]
+      return '<div data-source40><p><b>Hoạt chất</b> · '+esc(src.slice(a,a+al))+'</p><p><b>Công dụng theo tài liệu</b> · '+esc(src.slice(b,b+bl))+'</p></div>'
+    },
+    product(i){
+      if(!staffOK())return
+      pop.close();go(17)
+      if(!session){pending=i;return}
+      const t=db.items[i]
+      if(t.ref)return read(0,source40[t.ref][0])
+      $("gFind").value=t.n.replace(/ SUNRISE$/i,'');filter()
+    },
     open: openGuide,
     filter,
     read,

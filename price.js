@@ -10,17 +10,15 @@ function priceInfo(b) {
     "</p>"
   );
 }
-function priceFamily(n){
- const name=foldText(n).replace(/\s*\(.*$/,'').trim()
- const i=db.items.findIndex(t=>foldText(t.n).trim()===name)
- const k=i>=0?categoryOf(db.items[i],i):[/^(oc850|chao lua)\b/,/^(tia chop|aba |3\.6 |sunrise-dan)/,/^hexa /,/^paclo /].findIndex(re=>re.test(name))
- return k<0?'':'<br><small style="display:block;max-width:280px;white-space:normal">'+families[k]+'</small>'
+function priceFamily(n,u){
+ const i=rowSku(n,u)
+ return i<0?' · Chưa liên kết':'<br><small style="display:block;max-width:280px;white-space:normal">'+catCode(i)+' · '+familyName(db.items[i],i)+'</small>'
 }
 function priceGrid(b, edit = false) {
   return table(
     "Sản phẩm · Quy cách|" + (edit ? "Thùng|" : "") + "1T|5T|10T|20T",
     b.rows.map(([n, u, k, ...vs], i) => [
-      "<b>" + esc(n) + "</b><br>" + esc(u) + " × " + k + priceFamily(n),
+      "<b>" + esc(db.items[rowSku(n,u)]?.n||n) + "</b><br>" + esc(u) + " × " + k + priceFamily(n,u),
       ...(edit
         ? [
             '<input aria-label="' +
@@ -34,7 +32,7 @@ function priceGrid(b, edit = false) {
 }
 function pricePage() {
   const { active: b, draft, history = [], orders = [] } = network.pricing || {};
-  const dealers = netBase();
+  if(R===3&&!nf.rep)nf.rep=network.rows[0]?.rep;const dealers = netBase();
   return box(
     "Bảng giá & báo giá",
     btn("← Đại lý", "netTab=0;go(16)") +
@@ -67,23 +65,24 @@ function pricePage() {
             )
             .join("") +
           "</select>" +
+          field('Kho xuất','zone40',regions).replace('name="zone40"','id="zone40"')+
           '<div id=pSum style="position:sticky;top:65px;background:#e3f5e9;color:#105735;padding:12px;z-index:2;border-radius:10px;margin:12px 0">Nhập số thùng để xem tổng tiền</div>' +
           "<input type=search placeholder=\"Tìm sản phẩm…\" oninput=\"document.querySelectorAll('.pQty').forEach(q=>q.closest('tr').hidden=!keyText(q.getAttribute('aria-label')).includes(keyText(this.value)))\">" +
           priceGrid(b, true) +
           "<div id=pView></div>" +
           btn("Lưu báo giá", "priceSave(0)", "primary") +
           btn("Lưu đơn nội bộ", "priceSave(1)")) +
-      "<h3>Chứng từ đã lưu</h3><p>Giữ nguyên giá lúc lập. Đơn nội bộ chưa ghi nhận doanh số hoặc công nợ.</p>" +
+      "<h3>Chứng từ đã lưu</h3><p>Giữ nguyên giá lúc lập. Chỉ ghi doanh thu khi xác nhận giao và thu tiền.</p>" +
       orders
         .map((o, i) =>
           dealers.some((d) => d.id === o.id && d.n === o.name)
             ? "<details><summary>" +
-              esc(o.title + " · " + o.name) +
+              esc(o.title + " · " + o.name + " · "+stage40(o)) +
               " · " +
               money(o.total) +
               "</summary>" +
               priceReceipt(o) +
-              btn("In / Lưu PDF", "pricePrint(this.previousElementSibling)") +
+              actions40(o) +
               "</details>"
             : "",
         )
@@ -152,7 +151,7 @@ function priceCalc() {
   }
   const lines = b.rows.flatMap(([n, u, k, ...v], j) => {
     const q = +qs[j].value;
-    return q ? [[n + " · " + u + " × " + k, q, q * k, v[i], v[0]]] : [];
+    return q ? [[n + " · " + u + " × " + k, q, q * k, v[i], v[0],rowSku(n,u)]] : [];
   });
   const total = sum(lines, (l) => l[2] * l[3]);
   $("pSum").textContent =
@@ -191,6 +190,9 @@ async function priceSave(type) {
     )
   )
     return;
+  if(o.lines.some(l=>l[5]<0||hiddenSku(l[5])))return no('Có sản phẩm chưa liên kết mã hoặc đang ẩn. Kiểm tra tên và quy cách.')
+  o.kind=type?'sale':'quote';o.zone=regions[+$("zone40").value];o.created=Date.now()
+  if(R===2&&o.zone!==regions[0])return no('Chọn kho phụ trách.')
   o.title =
     (type ? "Đơn hàng " : "Báo giá ") + new Date().toLocaleString("vi-VN");
   const p = network.pricing;
@@ -275,6 +277,8 @@ async function priceApprove(ok) {
     return;
   const next = { ...p, draft: null };
   if (ok) {
+    const ids=p.draft.rows.map(r=>rowSku(...r))
+    if(ids.includes(-1)||new Set(ids).size!==ids.length)return no('Kiểm tra các mã chưa liên kết hoặc bị trùng trong bảng giá. Bảng cũ vẫn được giữ.')
     if (p.active) next.history = [p.active, ...p.history];
     next.active = p.draft;
   }
@@ -290,4 +294,4 @@ persistNet=function(d){
  if(network?.pricing&&!d.pricing)d={...d,pricing:network.pricing}
  return originalPersist33(d)
 }
-document.querySelector(".logo small").textContent="Phân phối • V3.3"
+document.querySelector(".logo small").textContent="Phân phối • V4.0"
